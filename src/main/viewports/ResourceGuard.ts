@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { freemem } from 'node:os'
 import type { Viewport } from './Viewport'
 import type { AppConfig } from '../config'
 
@@ -33,7 +34,7 @@ export class ResourceGuard {
     if (currentCount >= this.limits.maxViewports) {
       throw new Error(`Viewport limit reached (${this.limits.maxViewports}). Destroy one first or raise limits.maxViewports in config.json.`)
     }
-    const freeMB = Math.round(process.getSystemMemoryInfo().free / 1024)
+    const freeMB = availableMemoryMB()
     if (freeMB < this.limits.minFreeMemoryMB) {
       throw new Error(`Only ${freeMB} MB of system memory free (minimum ${this.limits.minFreeMemoryMB} MB). Sleep or destroy viewports first.`)
     }
@@ -63,4 +64,23 @@ export class ResourceGuard {
       }
     }
   }
+}
+
+/**
+ * Memory the OS can hand to a new process right now, in MB.
+ * The raw "free" figure is misleading: macOS keeps most idle RAM as reclaimable
+ * cache, so free is often tens of MB on a machine with gigabytes to spare.
+ *  - macOS: free + fileBacked + purgeable (all reclaimable on demand).
+ *  - Linux: os.freemem(), which libuv reads from MemAvailable.
+ *  - Windows: Electron's free is already available physical memory.
+ */
+export function availableMemoryMB(): number {
+  if (process.platform === 'linux') return Math.round(freemem() / 1024 / 1024)
+  const info = process.getSystemMemoryInfo() as Electron.SystemMemoryInfo & {
+    free: number
+    fileBacked?: number
+    purgeable?: number
+  }
+  const kb = process.platform === 'darwin' ? info.free + (info.fileBacked ?? 0) + (info.purgeable ?? 0) : info.free
+  return Math.round(kb / 1024)
 }
