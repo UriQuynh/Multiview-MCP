@@ -41,6 +41,7 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, m
   ipcMain.handle(IPC.history, guard((id: string, action: 'back' | 'forward' | 'reload') => manager.withViewport(id, (vp) => vp.navigate({ action }, 'none', 30_000))))
   ipcMain.handle(IPC.setLayout, guard((rects: CellRect[]) => manager.layout(rects)))
   ipcMain.handle(IPC.setFocus, guard((id: string) => manager.focus(id)))
+  ipcMain.handle(IPC.reorder, guard((ids: string[]) => manager.reorder(ids)))
   ipcMain.handle(IPC.setBroadcast, guard((ids: string[], mirroring: boolean) => manager.setBroadcast(ids, mirroring)))
   ipcMain.handle(IPC.setSleep, guard((id: string, asleep: boolean) => (asleep ? manager.get(id).sleep() : manager.withViewport(id, async () => undefined))))
   ipcMain.handle(IPC.clearData, guard((id: string) => manager.withViewport(id, (vp) => vp.clearData())))

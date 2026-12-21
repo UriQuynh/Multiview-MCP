@@ -21,6 +21,7 @@ export function App() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(true)
   const [maximizedId, setMaximizedId] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
 
   useEffect(() => {
     void api.listViewports().then(setViewports)
@@ -103,7 +104,8 @@ export function App() {
             setMaximizedId((cur) => (cur === id ? null : id))
           }}
           // Native views are drawn above HTML: hide them while any HTML overlay is open.
-          suspended={dialogOpen}
+          suspended={dialogOpen || dragging}
+          onDragging={setDragging}
           onAdd={() => setDialogOpen(true)}
         />
         {panelOpen && <SidePanel viewport={focused} activity={activity} mcp={mcp} />}

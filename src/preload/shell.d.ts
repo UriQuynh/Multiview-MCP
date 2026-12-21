@@ -19,6 +19,8 @@ export interface ShellApi {
   history(id: string, action: 'back' | 'forward' | 'reload'): Promise<void>
   setLayout(rects: CellRect[]): Promise<void>
   setFocus(id: string): Promise<void>
+  /** New pane order (ids); unknown ids are ignored, missing ones keep their place at the end. */
+  reorder(ids: string[]): Promise<void>
   setBroadcast(ids: string[], mirroring: boolean): Promise<void>
   setSleep(id: string, asleep: boolean): Promise<void>
   clearData(id: string): Promise<void>

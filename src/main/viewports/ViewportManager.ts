@@ -253,6 +253,14 @@ export class ViewportManager extends EventEmitter {
     }, 60)
   }
 
+  /** Reorder panes (drag and drop in the grid). */
+  reorder(ids: string[]): void {
+    if (!Array.isArray(ids)) return
+    const known = ids.filter((id, i) => typeof id === 'string' && this.viewports.has(id) && ids.indexOf(id) === i)
+    this.order = [...known, ...this.order.filter((id) => !known.includes(id))]
+    this.changed()
+  }
+
   focus(id: string): void {
     if (!this.viewports.has(id)) return
     this.focusedId = id

@@ -16,6 +16,8 @@ interface Props {
   /** Pane shown alone over the whole canvas (null = normal layout). */
   maximizedId: string | null
   onToggleMaximize: (id: string) => void
+  /** Called with true while a pane is being dragged (native views must hide so drops land on HTML). */
+  onDragging: (dragging: boolean) => void
   suspended: boolean
   onAdd: () => void
 }
@@ -30,6 +32,24 @@ export function ViewportGrid(p: Props) {
   const canvasRef = useRef<HTMLDivElement>(null)
   const bodies = useRef(new Map<string, HTMLDivElement>())
   const frame = useRef(0)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [overId, setOverId] = useState<string | null>(null)
+  const endDrag = () => {
+    setDragId(null)
+    setOverId(null)
+    p.onDragging(false)
+  }
+  const dropOn = (targetId: string) => {
+    if (dragId && dragId !== targetId) {
+      const ids = p.viewports.map((v) => v.id).filter((id) => id !== dragId)
+      const from = p.viewports.findIndex((v) => v.id === dragId)
+      const to = p.viewports.findIndex((v) => v.id === targetId)
+      const at = ids.indexOf(targetId) + (from < to ? 1 : 0)
+      ids.splice(at, 0, dragId)
+      void api.reorder(ids)
+    }
+    endDrag()
+  }
 
   const sync = useCallback(() => {
     cancelAnimationFrame(frame.current)
@@ -106,6 +126,15 @@ export function ViewportGrid(p: Props) {
                 focused={v.id === p.focusedId}
                 big={!!maximized || (p.layout !== 'grid' && v.id === p.focusedId)}
                 maximized={!!maximized}
+                dragging={dragId === v.id}
+                dropTarget={overId === v.id && dragId !== v.id}
+                onDragStart={() => {
+                  setDragId(v.id)
+                  p.onDragging(true)
+                }}
+                onDragOver={() => setOverId(v.id)}
+                onDrop={() => dropOn(v.id)}
+                onDragEnd={endDrag}
                 onToggleMaximize={() => p.onToggleMaximize(v.id)}
                 onFocus={() => p.onFocus(v.id)}
                 onToggleBroadcast={() => p.onToggleBroadcast(v.id)}
@@ -129,12 +158,18 @@ interface CellProps {
   big: boolean
   maximized: boolean
   onToggleMaximize: () => void
+  dragging: boolean
+  dropTarget: boolean
+  onDragStart: () => void
+  onDragOver: () => void
+  onDrop: () => void
+  onDragEnd: () => void
   onFocus: () => void
   onToggleBroadcast: () => void
   bodyRef: (el: HTMLDivElement | null) => void
 }
 
-function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
+function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, dragging, dropTarget, onDragStart, onDragOver, onDrop, onDragEnd, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
   const [url, setUrl] = useState(vp.url)
   const [editing, setEditing] = useState(false)
   useEffect(() => {
@@ -143,10 +178,30 @@ function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, 
 
   const d = vp.settings.device
   return (
-    <section className={`cell ${focused ? 'focused' : ''} ${big ? 'big' : ''} status-${vp.status}`} onMouseDown={onFocus}>
+    <section
+      className={`cell ${focused ? 'focused' : ''} ${big ? 'big' : ''} ${dragging ? 'dragging' : ''} ${dropTarget ? 'drop-target' : ''} status-${vp.status}`}
+      onMouseDown={onFocus}
+      onDragOver={(e) => {
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+        onDragOver()
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        onDrop()
+      }}
+    >
       <div
         className="cell-head"
-        title="Double-click to enlarge / restore"
+        title="Drag to move · double-click to enlarge / restore"
+        draggable={!maximized}
+        onDragStart={(e) => {
+          if ((e.target as HTMLElement).closest('button, select, input')) return e.preventDefault()
+          e.dataTransfer.effectAllowed = 'move'
+          e.dataTransfer.setData('text/plain', vp.id)
+          onDragStart()
+        }}
+        onDragEnd={onDragEnd}
         onDoubleClick={(e) => {
           if ((e.target as HTMLElement).closest('button, select, input')) return
           onToggleMaximize()
