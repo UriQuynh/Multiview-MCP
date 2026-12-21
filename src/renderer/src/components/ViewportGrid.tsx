@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CellRect, DeviceProfile, ViewportSummary } from '../../../shared/types'
+import type { LayoutMode } from './Toolbar'
+
+const api = window.shellApi
+
+interface Props {
+  viewports: ViewportSummary[]
+  presets: DeviceProfile[]
+  layout: LayoutMode
+  columns: number
+  zoom: number
+  focusedId: string | null
+  onFocus: (id: string) => void
+  onToggleBroadcast: (id: string) => void
+  suspended: boolean
+  onAdd: () => void
+}
+
+/**
+ * The grid renders HTML placeholders only. Their on-screen rectangles are reported to
+ * main, which moves the native WebContentsViews on top of them. A pane is reported
+ * "visible" only when its placeholder is fully inside the canvas, because native views
+ * cannot be clipped: a half-scrolled pane would otherwise paint over the toolbar.
+ */
+export function ViewportGrid(p: Props) {
+  const canvasRef = useRef<HTMLDivElement>(null)
+  const bodies = useRef(new Map<string, HTMLDivElement>())
+  const frame = useRef(0)
+
+  const sync = useCallback(() => {
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() => {
+      const canvas = canvasRef.current?.getBoundingClientRect()
+      const rects: CellRect[] = []
+      for (const [id, el] of bodies.current) {
+        const r = el.getBoundingClientRect()
+        const inside = !!canvas && r.top >= canvas.top - 1 && r.bottom <= canvas.bottom + 1 && r.left >= canvas.left - 1 && r.right <= canvas.right + 1
+        rects.push({ id, x: r.left, y: r.top, width: r.width, height: r.height, visible: !p.suspended && inside && r.width > 20 && r.height > 20 })
+      }
+      void api.setLayout(rects)
+    })
+  }, [p.suspended])
+
+  useLayoutEffect(sync, [sync, p.viewports, p.layout, p.columns, p.zoom, p.focusedId])
+
+  useEffect(() => {
+    const ro = new ResizeObserver(sync)
+    if (canvasRef.current) ro.observe(canvasRef.current)
+    bodies.current.forEach((el) => ro.observe(el))
+    window.addEventListener('resize', sync)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', sync)
+    }
+  }, [sync, p.viewports, p.layout])
+
+  const n = p.viewports.length
+  const cols = p.layout === 'grid' ? p.columns || Math.min(5, Math.max(1, Math.ceil(Math.sqrt(n * 1.6)))) : 1
+  const rows = Math.max(1, Math.ceil(n / cols))
+
+  const visibleList = p.layout === 'tabs' ? p.viewports.filter((v) => v.id === p.focusedId) : p.viewports
+  const style: React.CSSProperties =
+    p.layout === 'grid'
+      ? {
+          gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+          gridAutoRows: p.zoom ? `${p.zoom}px` : `calc((100% - ${(rows - 1) * 8}px) / ${rows})`,
+          height: p.zoom ? 'auto' : '100%'
+        }
+      : p.layout === 'focus'
+        ? { gridTemplateColumns: n > 1 ? 'minmax(0, 3fr) minmax(0, 1fr)' : '1fr', gridTemplateRows: `repeat(${Math.max(1, n - 1)}, minmax(0, 1fr))`, height: '100%' }
+        : { gridTemplateColumns: '1fr', gridTemplateRows: '1fr', height: '100%' }
+
+  return (
+    <div className="canvas-wrap">
+      {p.layout === 'tabs' && (
+        <div className="tabs">
+          {p.viewports.map((v) => (
+            <button key={v.id} className={v.id === p.focusedId ? 'tab active' : 'tab'} onClick={() => p.onFocus(v.id)}>
+              {v.settings.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={`canvas layout-${p.layout}`} ref={canvasRef} onScroll={sync}>
+        {n === 0 ? (
+          <div className="empty">
+            <p>No viewports yet.</p>
+            <button className="primary" onClick={p.onAdd}>
+              Create the first viewport
+            </button>
+            <p className="muted">Each viewport is a separate browser profile: log into a different account in each one.</p>
+          </div>
+        ) : (
+          <div className="grid" style={style}>
+            {visibleList.map((v) => (
+              <ViewportCell
+                key={v.id}
+                vp={v}
+                presets={p.presets}
+                focused={v.id === p.focusedId}
+                big={p.layout !== 'grid' && v.id === p.focusedId}
+                onFocus={() => p.onFocus(v.id)}
+                onToggleBroadcast={() => p.onToggleBroadcast(v.id)}
+                bodyRef={(el) => {
+                  if (el) bodies.current.set(v.id, el)
+                  else bodies.current.delete(v.id)
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+interface CellProps {
+  vp: ViewportSummary
+  presets: DeviceProfile[]
+  focused: boolean
+  big: boolean
+  onFocus: () => void
+  onToggleBroadcast: () => void
+  bodyRef: (el: HTMLDivElement | null) => void
+}
+
+function ViewportCell({ vp, presets, focused, big, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
+  const [url, setUrl] = useState(vp.url)
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!editing) setUrl(vp.url)
+  }, [vp.url, editing])
+
+  const d = vp.settings.device
+  return (
+    <section className={`cell ${focused ? 'focused' : ''} ${big ? 'big' : ''} status-${vp.status}`} onMouseDown={onFocus}>
+      <div className="cell-head">
+        <span className={`dot ${vp.status}`} title={vp.status} />
+        <strong title={vp.partition}>{vp.settings.name}</strong>
+        {vp.settings.role && <span className="tag">{vp.settings.role}</span>}
+        {!vp.settings.persistent && <span className="tag warn" title="In-memory partition: wiped on close">ephemeral</span>}
+        {vp.settings.proxy?.url && <span className="tag" title={vp.settings.proxy.url}>proxy</span>}
+        <select
+          value={d.presetId}
+          onChange={(e) => void api.updateViewport(vp.id, { presetId: e.target.value })}
+          title={`${d.width}×${d.height} @${d.deviceScaleFactor}x`}
+        >
+          {d.presetId === 'custom' && <option value="custom">Custom {d.width}×{d.height}</option>}
+          {presets.map((pr) => (
+            <option key={pr.presetId} value={pr.presetId}>
+              {pr.label}
+            </option>
+          ))}
+        </select>
+        <div className="grow" />
+        <button className={vp.broadcastGroup ? 'icon on' : 'icon'} title="Include in sync group" onClick={onToggleBroadcast}>
+          ⇄
+        </button>
+        <button className="icon" title={vp.status === 'sleeping' ? 'Wake' : 'Sleep (freeze page, free CPU)'} onClick={() => void api.setSleep(vp.id, vp.status !== 'sleeping')}>
+          {vp.status === 'sleeping' ? '☀' : '☾'}
+        </button>
+        <button className="icon" title="DevTools" onClick={() => void api.openDevTools(vp.id)}>
+          ⚙
+        </button>
+        <button
+          className="icon danger"
+          title="Close viewport (shift-click: also wipe its stored login)"
+          onClick={(e) => void api.destroyViewport(vp.id, e.shiftKey)}
+        >
+          ✕
+        </button>
+      </div>
+      <form
+        className="cell-nav"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setEditing(false)
+          void api.navigate(vp.id, url)
+        }}
+      >
+        <button type="button" className="icon" onClick={() => void api.history(vp.id, 'back')}>
+          ←
+        </button>
+        <button type="button" className="icon" onClick={() => void api.history(vp.id, 'reload')}>
+          ⟳
+        </button>
+        <input value={url} onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onChange={(e) => setUrl(e.target.value)} spellCheck={false} />
+        <span className="muted small">{vp.memoryMB ? `${vp.memoryMB} MB` : ''}</span>
+      </form>
+      <div className="cell-body" ref={bodyRef}>
+        {vp.status === 'sleeping' && (
+          <div className="placeholder">
+            Sleeping — <button onClick={() => void api.setSleep(vp.id, false)}>wake</button>
+          </div>
+        )}
+        {vp.status === 'crashed' && (
+          <div className="placeholder">
+            Page crashed — <button onClick={() => void api.history(vp.id, 'reload')}>reload</button>
+          </div>
+        )}
+        {!vp.visible && vp.status !== 'sleeping' && vp.status !== 'crashed' && <div className="placeholder muted">Scroll into view to show</div>}
+      </div>
+    </section>
+  )
+}

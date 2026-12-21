@@ -1,0 +1,109 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { DeviceProfile, McpActivity, McpStatus, ViewportSummary } from '../../shared/types'
+import '../../preload/shell.d'
+import { Toolbar, type LayoutMode } from './components/Toolbar'
+import { ViewportGrid } from './components/ViewportGrid'
+import { AddViewportDialog } from './components/AddViewportDialog'
+import { SidePanel } from './components/SidePanel'
+
+const api = window.shellApi
+
+export function App() {
+  const [viewports, setViewports] = useState<ViewportSummary[]>([])
+  const [presets, setPresets] = useState<DeviceProfile[]>([])
+  const [mcp, setMcp] = useState<McpStatus | null>(null)
+  const [activity, setActivity] = useState<McpActivity[]>([])
+  const [layout, setLayout] = useState<LayoutMode>('grid')
+  const [columns, setColumns] = useState(0) // 0 = auto
+  const [zoom, setZoom] = useState(0) // 0 = fit to canvas, else cell height in px
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [mirroring, setMirroring] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(true)
+
+  useEffect(() => {
+    void api.listViewports().then(setViewports)
+    void api.listPresets().then(setPresets)
+    void api.mcpStatus().then(setMcp)
+    const offV = api.onViewportsChanged(setViewports)
+    const offA = api.onMcpActivity((a) => setActivity((prev) => [a, ...prev].slice(0, 200)))
+    const t = setInterval(() => void api.mcpStatus().then(setMcp), 5000)
+    return () => {
+      offV()
+      offA()
+      clearInterval(t)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!focusedId && viewports[0]) setFocusedId(viewports[0].id)
+    if (focusedId && !viewports.some((v) => v.id === focusedId)) setFocusedId(viewports[0]?.id ?? null)
+  }, [viewports, focusedId])
+
+  const focus = useCallback((id: string) => {
+    setFocusedId(id)
+    void api.setFocus(id)
+  }, [])
+
+  const broadcastIds = useMemo(() => viewports.filter((v) => v.broadcastGroup).map((v) => v.id), [viewports])
+  const toggleBroadcast = (id: string) => {
+    const next = broadcastIds.includes(id) ? broadcastIds.filter((x) => x !== id) : [...broadcastIds, id]
+    void api.setBroadcast(next, mirroring)
+  }
+  const setMirror = (on: boolean) => {
+    setMirroring(on)
+    void api.setBroadcast(broadcastIds, on)
+  }
+
+  const focused = viewports.find((v) => v.id === focusedId) ?? null
+
+  return (
+    <div className="app">
+      <Toolbar
+        mcp={mcp}
+        layout={layout}
+        onLayout={setLayout}
+        columns={columns}
+        onColumns={setColumns}
+        zoom={zoom}
+        onZoom={setZoom}
+        mirroring={mirroring}
+        onMirroring={setMirror}
+        broadcastCount={broadcastIds.length}
+        onAdd={() => setDialogOpen(true)}
+        onCopyToken={() => void api.copyToken()}
+        onRotateToken={() => void api.rotateToken().then(setMcp)}
+        panelOpen={panelOpen}
+        onTogglePanel={() => setPanelOpen((p) => !p)}
+        count={viewports.length}
+      />
+      <div className="body">
+        <ViewportGrid
+          viewports={viewports}
+          presets={presets}
+          layout={layout}
+          columns={columns}
+          zoom={zoom}
+          focusedId={focusedId}
+          onFocus={focus}
+          onToggleBroadcast={toggleBroadcast}
+          // Native views are drawn above HTML: hide them while any HTML overlay is open.
+          suspended={dialogOpen}
+          onAdd={() => setDialogOpen(true)}
+        />
+        {panelOpen && <SidePanel viewport={focused} activity={activity} mcp={mcp} />}
+      </div>
+      {dialogOpen && (
+        <AddViewportDialog
+          presets={presets}
+          onCancel={() => setDialogOpen(false)}
+          onCreate={async (req) => {
+            const vp = await api.createViewport(req)
+            setDialogOpen(false)
+            focus(vp.id)
+          }}
+        />
+      )}
+    </div>
+  )
+}
