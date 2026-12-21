@@ -2,6 +2,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { loadConfig, loadOrCreateToken, paths } from './config'
+import { CredentialStore } from './credentials/CredentialStore'
 import { SessionPartitionStore } from './viewports/SessionPartitionStore'
 import { ViewportManager } from './viewports/ViewportManager'
 import { ParallelFlowRunner } from './viewports/ParallelFlowRunner'
@@ -91,7 +92,7 @@ async function main(): Promise<void> {
   let pushActivity: (a: McpActivity) => void = () => undefined
   mcp = new McpHost(
     cfg,
-    { manager, flows, config: cfg, uploadsDir: paths.uploads, onActivity: (a) => pushActivity(a) },
+    { manager, flows, credentials: new CredentialStore(paths.credentials), config: cfg, uploadsDir: paths.uploads, onActivity: (a) => pushActivity(a) },
     tokenRef.token,
     paths.endpoint
   )
