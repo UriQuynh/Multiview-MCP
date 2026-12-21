@@ -115,24 +115,31 @@ export function ViewportGrid(p: Props) {
     // Switch the header's drag-to-move off right now (before React re-renders).
     const head = target.closest('.cell-head') as HTMLElement | null
     if (head) head.draggable = false
-    target.setPointerCapture(e.pointerId)
     setResizing(true)
     p.onDragging(true)
-    const move = (ev: PointerEvent) => {
+    // Listen on the window, not the grip: the gesture must end even if the pointer leaves
+    // the grip, capture is lost, or the window loses focus mid-drag.
+    const move = (ev: PointerEvent | MouseEvent) => {
       const c = Math.max(1, Math.min(cols, Math.round((r.width + gap + ev.clientX - x0) / trackW)))
       const rr = Math.max(1, Math.min(6, Math.round((r.height + gap + ev.clientY - y0) / trackH)))
       p.onSpan(id, c === 1 && rr === 1 ? null : { cols: c, rows: rr })
     }
-    const up = () => {
-      target.removeEventListener('pointermove', move)
-      target.removeEventListener('pointerup', up)
-      target.removeEventListener('pointercancel', up)
+    const up = (ev?: PointerEvent | MouseEvent) => {
+      if (ev) move(ev)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('mouseup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', cancel)
       setResizing(false)
       p.onDragging(false)
     }
-    target.addEventListener('pointermove', move)
-    target.addEventListener('pointerup', up)
-    target.addEventListener('pointercancel', up)
+    const cancel = () => up()
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('mouseup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', cancel)
   }
 
   const maximized = p.maximizedId ? p.viewports.find((v) => v.id === p.maximizedId) : undefined

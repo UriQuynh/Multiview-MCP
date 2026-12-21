@@ -22,6 +22,20 @@ export function App() {
   const [panelOpen, setPanelOpen] = useState(true)
   const [maximizedId, setMaximizedId] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  // Safety net: a drag (move or resize) must never leave the panes hidden. Any button
+  // release, drop, Esc or focus loss ends it, even if the drag's own events were lost.
+  useEffect(() => {
+    if (!dragging) return
+    const end = () => setTimeout(() => setDragging(false), 0)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && end()
+    const evs = ['mouseup', 'pointerup', 'drop', 'dragend', 'blur'] as const
+    evs.forEach((ev) => window.addEventListener(ev, end, true))
+    window.addEventListener('keydown', key)
+    return () => {
+      evs.forEach((ev) => window.removeEventListener(ev, end, true))
+      window.removeEventListener('keydown', key)
+    }
+  }, [dragging])
   // Per-pane grid span, kept across restarts (panes keep their ids when persistent).
   const [spans, setSpans] = useState<Record<string, Span>>(() => {
     try {
