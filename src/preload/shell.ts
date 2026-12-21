@@ -18,6 +18,7 @@ const api: ShellApi = {
     return ipcRenderer.invoke(IPC.setLayout, scaled)
   },
   setFocus: (id) => ipcRenderer.invoke(IPC.setFocus, id),
+  reorder: (ids) => ipcRenderer.invoke(IPC.reorder, ids),
   setBroadcast: (ids, mirroring) => ipcRenderer.invoke(IPC.setBroadcast, ids, mirroring),
   setSleep: (id, asleep) => ipcRenderer.invoke(IPC.setSleep, id, asleep),
   clearData: (id) => ipcRenderer.invoke(IPC.clearData, id),

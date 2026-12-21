@@ -107,6 +107,7 @@ export const IPC = {
   history: 'vp:history',
   setLayout: 'vp:layout',
   setFocus: 'vp:focus',
+  reorder: 'vp:reorder',
   setBroadcast: 'vp:broadcast',
   setSleep: 'vp:sleep',
   clearData: 'vp:clear-data',

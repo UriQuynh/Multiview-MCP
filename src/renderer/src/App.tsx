@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DeviceProfile, McpActivity, McpStatus, ViewportSummary } from '../../shared/types'
 import '../../preload/shell.d'
 import { Toolbar, type LayoutMode } from './components/Toolbar'
-import { ViewportGrid } from './components/ViewportGrid'
+import { ViewportGrid, type Span } from './components/ViewportGrid'
 import { AddViewportDialog } from './components/AddViewportDialog'
 import { SidePanel } from './components/SidePanel'
 
@@ -20,6 +20,41 @@ export function App() {
   const [mirroring, setMirroring] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(true)
+  const [maximizedId, setMaximizedId] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  // Safety net: a drag (move or resize) must never leave the panes hidden. Any button
+  // release, drop, Esc or focus loss ends it, even if the drag's own events were lost.
+  useEffect(() => {
+    if (!dragging) return
+    const end = () => setTimeout(() => setDragging(false), 0)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && end()
+    const evs = ['mouseup', 'pointerup', 'drop', 'dragend', 'blur'] as const
+    evs.forEach((ev) => window.addEventListener(ev, end, true))
+    window.addEventListener('keydown', key)
+    return () => {
+      evs.forEach((ev) => window.removeEventListener(ev, end, true))
+      window.removeEventListener('keydown', key)
+    }
+  }, [dragging])
+  // Per-pane grid span, kept across restarts (panes keep their ids when persistent).
+  const [spans, setSpans] = useState<Record<string, Span>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('multiview.spans') ?? '{}') as Record<string, Span>
+    } catch {
+      return {}
+    }
+  })
+  const setSpan = useCallback((id: string, span: Span | null) => {
+    setSpans((prev) => {
+      const cur = prev[id]
+      if (span ? cur && cur.cols === span.cols && cur.rows === span.rows : !cur) return prev
+      const next = { ...prev }
+      if (span) next[id] = span
+      else delete next[id]
+      localStorage.setItem('multiview.spans', JSON.stringify(next))
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     void api.listViewports().then(setViewports)
@@ -38,7 +73,16 @@ export function App() {
   useEffect(() => {
     if (!focusedId && viewports[0]) setFocusedId(viewports[0].id)
     if (focusedId && !viewports.some((v) => v.id === focusedId)) setFocusedId(viewports[0]?.id ?? null)
-  }, [viewports, focusedId])
+    if (maximizedId && !viewports.some((v) => v.id === maximizedId)) setMaximizedId(null)
+  }, [viewports, focusedId, maximizedId])
+
+  // Esc leaves the enlarged pane.
+  useEffect(() => {
+    if (!maximizedId) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMaximizedId(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [maximizedId])
 
   const focus = useCallback((id: string) => {
     setFocusedId(id)
@@ -87,8 +131,16 @@ export function App() {
           focusedId={focusedId}
           onFocus={focus}
           onToggleBroadcast={toggleBroadcast}
+          maximizedId={maximizedId}
+          onToggleMaximize={(id) => {
+            focus(id)
+            setMaximizedId((cur) => (cur === id ? null : id))
+          }}
           // Native views are drawn above HTML: hide them while any HTML overlay is open.
-          suspended={dialogOpen}
+          suspended={dialogOpen || dragging}
+          onDragging={setDragging}
+          spans={spans}
+          onSpan={setSpan}
           onAdd={() => setDialogOpen(true)}
         />
         {panelOpen && <SidePanel viewport={focused} activity={activity} mcp={mcp} />}

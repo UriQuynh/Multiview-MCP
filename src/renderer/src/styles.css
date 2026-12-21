@@ -33,6 +33,12 @@ button.danger:hover { color: var(--bad); }
 .layout-focus .cell.big { grid-column: 1; grid-row: 1 / -1; }
 .layout-focus .cell:not(.big) { grid-column: 2; }
 .cell { display: flex; flex-direction: column; background: var(--cell); border: 1px solid var(--line); border-radius: 8px; min-height: 0; min-width: 0; overflow: hidden; }
+.cell-head { cursor: grab; }
+.cell-head .grip { cursor: nwse-resize; user-select: none; flex: none; padding: 0 3px; }
+.cell-head .grip.on { color: var(--accent); }
+.grid.drop-empty { outline: 2px dashed var(--accent); outline-offset: 2px; border-radius: 8px; }
+.cell.dragging { opacity: .45; }
+.cell.drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .cell.focused { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .cell-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; }
 .cell-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 64px; }
