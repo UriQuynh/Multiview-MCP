@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DeviceProfile, McpActivity, McpStatus, ViewportSummary } from '../../shared/types'
 import '../../preload/shell.d'
 import { Toolbar, type LayoutMode } from './components/Toolbar'
-import { ViewportGrid } from './components/ViewportGrid'
+import { ViewportGrid, type Span } from './components/ViewportGrid'
 import { AddViewportDialog } from './components/AddViewportDialog'
 import { SidePanel } from './components/SidePanel'
 
@@ -22,6 +22,25 @@ export function App() {
   const [panelOpen, setPanelOpen] = useState(true)
   const [maximizedId, setMaximizedId] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  // Per-pane grid span, kept across restarts (panes keep their ids when persistent).
+  const [spans, setSpans] = useState<Record<string, Span>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('multiview.spans') ?? '{}') as Record<string, Span>
+    } catch {
+      return {}
+    }
+  })
+  const setSpan = useCallback((id: string, span: Span | null) => {
+    setSpans((prev) => {
+      const cur = prev[id]
+      if (span ? cur && cur.cols === span.cols && cur.rows === span.rows : !cur) return prev
+      const next = { ...prev }
+      if (span) next[id] = span
+      else delete next[id]
+      localStorage.setItem('multiview.spans', JSON.stringify(next))
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     void api.listViewports().then(setViewports)
@@ -106,6 +125,8 @@ export function App() {
           // Native views are drawn above HTML: hide them while any HTML overlay is open.
           suspended={dialogOpen || dragging}
           onDragging={setDragging}
+          spans={spans}
+          onSpan={setSpan}
           onAdd={() => setDialogOpen(true)}
         />
         {panelOpen && <SidePanel viewport={focused} activity={activity} mcp={mcp} />}
