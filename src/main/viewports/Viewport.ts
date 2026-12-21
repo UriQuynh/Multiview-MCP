@@ -181,9 +181,11 @@ export class Viewport {
     wc.on('page-title-updated', () => this.deps.onChange())
     wc.on('did-navigate', () => {
       void this.applyRuntimeOverrides()
+      this.refit()
       this.deps.onChange()
     })
     wc.on('did-navigate-in-page', () => this.deps.onChange())
+    wc.on('did-finish-load', () => this.refit())
     wc.on('render-process-gone', (_e, details) => {
       this.console.push({ at: Date.now(), level: 'error', source: 'crash', text: `renderer gone: ${details.reason} (exit ${details.exitCode})` })
       this.setStatus('crashed')
@@ -351,7 +353,7 @@ export class Viewport {
     this.lastRect = rect
     if (this.disposed) return false
     const d = this.device
-    const scale = Math.max(0.05, Math.min(rect.width / d.width, rect.height / d.height, 1))
+    const scale = Viewport.fitScale(d, rect)
     const w = Math.max(1, Math.floor(d.width * scale))
     const h = Math.max(1, Math.floor(d.height * scale))
     const bounds = { x: Math.round(rect.x + (rect.width - w) / 2), y: Math.round(rect.y), width: w, height: h }
@@ -372,6 +374,26 @@ export class Viewport {
     return changed
   }
 
+  /**
+   * A cross-process navigation gives the page a new render widget. On macOS that widget can
+   * come up at the full device size (ignoring the fit scale) and paint over neighbouring
+   * panes until the view is resized. Re-apply the scale and nudge the bounds so the new
+   * widget is sized to the cell.
+   */
+  private refitTimer: NodeJS.Timeout | null = null
+  refit(): void {
+    if (this.refitTimer) clearTimeout(this.refitTimer)
+    this.refitTimer = setTimeout(() => {
+      this.refitTimer = null
+      if (this.disposed || this.wc.isDestroyed() || !this.lastRect) return
+      this.applyEmulation()
+      const b = this.view.getBounds()
+      this.view.setBounds({ ...b, width: Math.max(1, b.width - 1) })
+      this.view.setBounds(b)
+      this.wc.invalidate()
+    }, 50)
+  }
+
   /** Force a repaint of this pane (see ViewportManager.repaintAfterLayout). */
   invalidate(): void {
     if (!this.disposed && !this.wc.isDestroyed()) this.wc.invalidate()
@@ -383,10 +405,20 @@ export class Viewport {
    * the rendered output to fit the on-screen cell. (webContents.enableDeviceEmulation's
    * `scale` shrinks the *layout viewport* instead, so innerWidth would be wrong.)
    */
+  /**
+   * Fit the device into the cell, scaling up as well as down so the page fills a large
+   * (e.g. enlarged) pane. Capped at 3x so a phone in a huge cell stays readable.
+   */
+  static fitScale(d: { width: number; height: number }, rect: { width: number; height: number }): number {
+    return Math.max(0.05, Math.min(rect.width / d.width, rect.height / d.height, 3))
+  }
+
   private applyEmulation(_force = false): void {
     if (this.wc.isDestroyed()) return
     const d = this.device
-    const scale = this.appliedScale > 0 ? this.appliedScale : 1
+    // Never emulate at 1x before the pane has been placed: a 1x surface larger than the
+    // view paints outside it on macOS. Use the last cell (or a tiny scale) until layout.
+    const scale = this.appliedScale > 0 ? this.appliedScale : this.lastRect ? Viewport.fitScale(d, this.lastRect) : 0.1
     void this.cdp
       .send('Emulation.setDeviceMetricsOverride', {
         width: d.width,
@@ -440,6 +472,7 @@ export class Viewport {
     await this.cdp.send('Page.setWebLifecycleState', { state: 'active' }).catch(() => undefined)
     this.wc.setAudioMuted(false)
     this.setStatus(this.wc.isLoading() ? 'loading' : 'ready')
+    this.applyEmulation()
     if (this.lastRect) this.layout(this.lastRect)
   }
 
