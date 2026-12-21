@@ -42,9 +42,11 @@ export function ViewportGrid(p: Props) {
   const frame = useRef(0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
+  const setOverEmptyRef = useRef<(v: boolean) => void>(() => {})
   // While resizing, headers must not be draggable or the browser turns the gesture into a move.
   const [resizing, setResizing] = useState(false)
   const endDrag = () => {
+    setOverEmptyRef.current(false)
     setDragId(null)
     setOverId(null)
     p.onDragging(false)
@@ -58,6 +60,26 @@ export function ViewportGrid(p: Props) {
       ids.splice(at, 0, dragId)
       void api.reorder(ids)
     }
+    endDrag()
+  }
+  // Drop on empty space in the grid: put the pane at the slot under the pointer
+  // (after every pane that comes before that point in reading order).
+  const [overEmpty, setOverEmpty] = useState(false)
+  setOverEmptyRef.current = setOverEmpty
+  const dropAtPoint = (x: number, y: number) => {
+    if (dragId) {
+      const ids = p.viewports.map((v) => v.id).filter((id) => id !== dragId)
+      let at = 0
+      ids.forEach((id, i) => {
+        const cell = bodies.current.get(id)?.closest('.cell')
+        if (!cell) return
+        const r = cell.getBoundingClientRect()
+        if (r.bottom <= y || (r.top <= y && r.left <= x)) at = i + 1
+      })
+      ids.splice(at, 0, dragId)
+      void api.reorder(ids)
+    }
+    setOverEmpty(false)
     endDrag()
   }
 
@@ -178,7 +200,26 @@ export function ViewportGrid(p: Props) {
             <p className="muted">Each viewport is a separate browser profile: log into a different account in each one.</p>
           </div>
         ) : (
-          <div className="grid" style={style}>
+          <div
+            className={`grid ${overEmpty ? 'drop-empty' : ''}`}
+            style={style}
+            onDragOver={(e) => {
+              if (!dragId) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              const onCell = !!(e.target as HTMLElement).closest('.cell')
+              setOverEmpty(!onCell)
+              if (!onCell) setOverId(null)
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget === e.target) setOverEmpty(false)
+            }}
+            onDrop={(e) => {
+              if ((e.target as HTMLElement).closest('.cell')) return
+              e.preventDefault()
+              dropAtPoint(e.clientX, e.clientY)
+            }}
+          >
             {visibleList.map((v) => (
               <ViewportCell
                 key={v.id}
