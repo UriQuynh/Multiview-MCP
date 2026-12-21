@@ -20,6 +20,7 @@ export function App() {
   const [mirroring, setMirroring] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(true)
+  const [maximizedId, setMaximizedId] = useState<string | null>(null)
 
   useEffect(() => {
     void api.listViewports().then(setViewports)
@@ -38,7 +39,16 @@ export function App() {
   useEffect(() => {
     if (!focusedId && viewports[0]) setFocusedId(viewports[0].id)
     if (focusedId && !viewports.some((v) => v.id === focusedId)) setFocusedId(viewports[0]?.id ?? null)
-  }, [viewports, focusedId])
+    if (maximizedId && !viewports.some((v) => v.id === maximizedId)) setMaximizedId(null)
+  }, [viewports, focusedId, maximizedId])
+
+  // Esc leaves the enlarged pane.
+  useEffect(() => {
+    if (!maximizedId) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMaximizedId(null)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [maximizedId])
 
   const focus = useCallback((id: string) => {
     setFocusedId(id)
@@ -87,6 +97,11 @@ export function App() {
           focusedId={focusedId}
           onFocus={focus}
           onToggleBroadcast={toggleBroadcast}
+          maximizedId={maximizedId}
+          onToggleMaximize={(id) => {
+            focus(id)
+            setMaximizedId((cur) => (cur === id ? null : id))
+          }}
           // Native views are drawn above HTML: hide them while any HTML overlay is open.
           suspended={dialogOpen}
           onAdd={() => setDialogOpen(true)}

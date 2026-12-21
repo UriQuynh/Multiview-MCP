@@ -213,14 +213,44 @@ export class ViewportManager extends EventEmitter {
 
   layout(rects: CellRect[]): void {
     const seen = new Set<string>()
+    let changed = false
+    // One failing pane must not leave the others at stale positions.
+    const place = (vp: Viewport, r: CellRect) => {
+      try {
+        changed = vp.layout(r) || changed
+      } catch (err) {
+        console.error(`[layout] ${vp.id} failed:`, err)
+      }
+    }
     for (const r of rects) {
       const vp = this.viewports.get(r.id)
       if (!vp) continue
       seen.add(r.id)
-      vp.layout(r)
+      place(vp, r)
     }
     // Panes the UI did not place (e.g. hidden tab) must not float over the shell.
-    for (const vp of this.all()) if (!seen.has(vp.id)) vp.layout({ id: vp.id, x: 0, y: 0, width: 1, height: 1, visible: false })
+    for (const vp of this.all()) if (!seen.has(vp.id)) place(vp, { id: vp.id, x: 0, y: 0, width: 1, height: 1, visible: false })
+    if (changed) this.repaintAfterLayout()
+  }
+
+  /**
+   * On macOS a WebContentsView that shrinks or moves can leave its old pixels (its white
+   * background) on screen over other panes' headers until something repaints the shell.
+   * After any bounds change, force the shell and every pane to repaint once the native
+   * views have settled.
+   */
+  private repaintTimer: NodeJS.Timeout | null = null
+  private repaintAfterLayout(): void {
+    if (this.repaintTimer) clearTimeout(this.repaintTimer)
+    const repaint = () => {
+      if (this.window.isDestroyed()) return
+      this.window.webContents.invalidate()
+      for (const vp of this.all()) vp.invalidate()
+    }
+    this.repaintTimer = setTimeout(() => {
+      repaint()
+      this.repaintTimer = setTimeout(repaint, 250)
+    }, 60)
   }
 
   focus(id: string): void {

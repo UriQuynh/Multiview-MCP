@@ -13,6 +13,9 @@ interface Props {
   focusedId: string | null
   onFocus: (id: string) => void
   onToggleBroadcast: (id: string) => void
+  /** Pane shown alone over the whole canvas (null = normal layout). */
+  maximizedId: string | null
+  onToggleMaximize: (id: string) => void
   suspended: boolean
   onAdd: () => void
 }
@@ -42,7 +45,7 @@ export function ViewportGrid(p: Props) {
     })
   }, [p.suspended])
 
-  useLayoutEffect(sync, [sync, p.viewports, p.layout, p.columns, p.zoom, p.focusedId])
+  useLayoutEffect(sync, [sync, p.viewports, p.layout, p.columns, p.zoom, p.focusedId, p.maximizedId])
 
   useEffect(() => {
     const ro = new ResizeObserver(sync)
@@ -53,15 +56,17 @@ export function ViewportGrid(p: Props) {
       ro.disconnect()
       window.removeEventListener('resize', sync)
     }
-  }, [sync, p.viewports, p.layout])
+  }, [sync, p.viewports, p.layout, p.maximizedId])
 
   const n = p.viewports.length
   const cols = p.layout === 'grid' ? p.columns || Math.min(5, Math.max(1, Math.ceil(Math.sqrt(n * 1.6)))) : 1
   const rows = Math.max(1, Math.ceil(n / cols))
 
-  const visibleList = p.layout === 'tabs' ? p.viewports.filter((v) => v.id === p.focusedId) : p.viewports
-  const style: React.CSSProperties =
-    p.layout === 'grid'
+  const maximized = p.maximizedId ? p.viewports.find((v) => v.id === p.maximizedId) : undefined
+  const visibleList = maximized ? [maximized] : p.layout === 'tabs' ? p.viewports.filter((v) => v.id === p.focusedId) : p.viewports
+  const style: React.CSSProperties = maximized
+    ? { gridTemplateColumns: '1fr', gridTemplateRows: '1fr', height: '100%' }
+    : p.layout === 'grid'
       ? {
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           gridAutoRows: p.zoom ? `${p.zoom}px` : `calc((100% - ${(rows - 1) * 8}px) / ${rows})`,
@@ -99,7 +104,9 @@ export function ViewportGrid(p: Props) {
                 vp={v}
                 presets={p.presets}
                 focused={v.id === p.focusedId}
-                big={p.layout !== 'grid' && v.id === p.focusedId}
+                big={!!maximized || (p.layout !== 'grid' && v.id === p.focusedId)}
+                maximized={!!maximized}
+                onToggleMaximize={() => p.onToggleMaximize(v.id)}
                 onFocus={() => p.onFocus(v.id)}
                 onToggleBroadcast={() => p.onToggleBroadcast(v.id)}
                 bodyRef={(el) => {
@@ -120,12 +127,14 @@ interface CellProps {
   presets: DeviceProfile[]
   focused: boolean
   big: boolean
+  maximized: boolean
+  onToggleMaximize: () => void
   onFocus: () => void
   onToggleBroadcast: () => void
   bodyRef: (el: HTMLDivElement | null) => void
 }
 
-function ViewportCell({ vp, presets, focused, big, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
+function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
   const [url, setUrl] = useState(vp.url)
   const [editing, setEditing] = useState(false)
   useEffect(() => {
@@ -135,7 +144,14 @@ function ViewportCell({ vp, presets, focused, big, onFocus, onToggleBroadcast, b
   const d = vp.settings.device
   return (
     <section className={`cell ${focused ? 'focused' : ''} ${big ? 'big' : ''} status-${vp.status}`} onMouseDown={onFocus}>
-      <div className="cell-head">
+      <div
+        className="cell-head"
+        title="Double-click to enlarge / restore"
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest('button, select, input')) return
+          onToggleMaximize()
+        }}
+      >
         <span className={`dot ${vp.status}`} title={vp.status} />
         <strong title={vp.partition}>{vp.settings.name}</strong>
         {vp.settings.role && <span className="tag">{vp.settings.role}</span>}
@@ -154,6 +170,9 @@ function ViewportCell({ vp, presets, focused, big, onFocus, onToggleBroadcast, b
           ))}
         </select>
         <div className="grow" />
+        <button className={maximized ? 'icon on' : 'icon'} title={maximized ? 'Restore grid (Esc)' : 'Enlarge this pane'} onClick={onToggleMaximize}>
+          {maximized ? '⤡' : '⤢'}
+        </button>
         <button className={vp.broadcastGroup ? 'icon on' : 'icon'} title="Include in sync group" onClick={onToggleBroadcast}>
           ⇄
         </button>

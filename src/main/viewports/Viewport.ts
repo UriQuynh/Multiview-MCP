@@ -346,29 +346,35 @@ export class Viewport {
    * viewport (e.g. 393x852 @3x); only the on-screen rendering is scaled, the same way
    * DevTools device mode "fit to window" works.
    */
-  layout(rect: CellRect): void {
+  /** Returns true when the native view moved, resized or changed visibility. */
+  layout(rect: CellRect): boolean {
     this.lastRect = rect
-    if (this.disposed) return
+    if (this.disposed) return false
     const d = this.device
     const scale = Math.max(0.05, Math.min(rect.width / d.width, rect.height / d.height, 1))
     const w = Math.max(1, Math.floor(d.width * scale))
     const h = Math.max(1, Math.floor(d.height * scale))
-    this.view.setBounds({
-      x: Math.round(rect.x + (rect.width - w) / 2),
-      y: Math.round(rect.y),
-      width: w,
-      height: h
-    })
+    const bounds = { x: Math.round(rect.x + (rect.width - w) / 2), y: Math.round(rect.y), width: w, height: h }
+    const prev = this.view.getBounds()
+    let changed = prev.x !== bounds.x || prev.y !== bounds.y || prev.width !== bounds.width || prev.height !== bounds.height
+    if (changed) this.view.setBounds(bounds)
     if (Math.abs(scale - this.appliedScale) > 0.001) {
       this.appliedScale = scale
       this.applyEmulation()
     }
     const shouldShow = rect.visible && this.status !== 'sleeping'
     if (shouldShow !== this.visible) {
+      changed = true
       this.visible = shouldShow
       this.view.setVisible(shouldShow)
       this.deps.onChange()
     }
+    return changed
+  }
+
+  /** Force a repaint of this pane (see ViewportManager.repaintAfterLayout). */
+  invalidate(): void {
+    if (!this.disposed && !this.wc.isDestroyed()) this.wc.invalidate()
   }
 
   /**
