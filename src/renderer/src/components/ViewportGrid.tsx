@@ -42,6 +42,8 @@ export function ViewportGrid(p: Props) {
   const frame = useRef(0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
+  // While resizing, headers must not be draggable or the browser turns the gesture into a move.
+  const [resizing, setResizing] = useState(false)
   const endDrag = () => {
     setDragId(null)
     setOverId(null)
@@ -110,7 +112,11 @@ export function ViewportGrid(p: Props) {
     const x0 = e.clientX
     const y0 = e.clientY
     const target = e.currentTarget
+    // Switch the header's drag-to-move off right now (before React re-renders).
+    const head = target.closest('.cell-head') as HTMLElement | null
+    if (head) head.draggable = false
     target.setPointerCapture(e.pointerId)
+    setResizing(true)
     p.onDragging(true)
     const move = (ev: PointerEvent) => {
       const c = Math.max(1, Math.min(cols, Math.round((r.width + gap + ev.clientX - x0) / trackW)))
@@ -121,6 +127,7 @@ export function ViewportGrid(p: Props) {
       target.removeEventListener('pointermove', move)
       target.removeEventListener('pointerup', up)
       target.removeEventListener('pointercancel', up)
+      setResizing(false)
       p.onDragging(false)
     }
     target.addEventListener('pointermove', move)
@@ -175,6 +182,7 @@ export function ViewportGrid(p: Props) {
                 maximized={!!maximized}
                 span={spanOf(v.id)}
                 resizable={p.layout === 'grid' && !maximized}
+                movable={!maximized && !resizing}
                 onResizeStart={(e) => startResize(v.id, e)}
                 onResetSpan={() => p.onSpan(v.id, null)}
                 dragging={dragId === v.id}
@@ -211,6 +219,7 @@ interface CellProps {
   onToggleMaximize: () => void
   span: Span
   resizable: boolean
+  movable: boolean
   onResizeStart: (e: React.PointerEvent<HTMLElement>) => void
   onResetSpan: () => void
   dragging: boolean
@@ -224,7 +233,7 @@ interface CellProps {
   bodyRef: (el: HTMLDivElement | null) => void
 }
 
-function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, span, resizable, onResizeStart, onResetSpan, dragging, dropTarget, onDragStart, onDragOver, onDrop, onDragEnd, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
+function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, span, resizable, movable, onResizeStart, onResetSpan, dragging, dropTarget, onDragStart, onDragOver, onDrop, onDragEnd, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
   const [url, setUrl] = useState(vp.url)
   const [editing, setEditing] = useState(false)
   useEffect(() => {
@@ -250,7 +259,7 @@ function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, 
       <div
         className="cell-head"
         title="Drag to move · double-click to enlarge / restore"
-        draggable={!maximized}
+        draggable={movable}
         onDragStart={(e) => {
           if ((e.target as HTMLElement).closest('button, select, input, .grip')) return e.preventDefault()
           e.dataTransfer.effectAllowed = 'move'
