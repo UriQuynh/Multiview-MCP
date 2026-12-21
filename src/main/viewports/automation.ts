@@ -421,28 +421,47 @@ export async function waitFor(
   const timeoutMs = opts.timeoutMs ?? 10_000
   const deadline = Date.now() + timeoutMs
   const state = opts.state ?? 'visible'
+  let last = { attached: false, visible: false, text: false, count: 0 }
   for (;;) {
     let ok = true
     if (opts.urlContains) ok &&= vp.wc.getURL().includes(opts.urlContains)
     if (ok && (opts.selector || opts.text)) {
+      // CSS selectors can match several elements (e.g. hidden inputs before the real one):
+      // "visible" means ANY match is visible, "hidden" means NONE is, and text is checked on
+      // the visible matches when there are any.
       const { result } = await vp.cdp.send('Runtime.evaluate', {
         returnByValue: true,
         expression: `(() => {
           const find = ${FIND_FN};
-          const el = ${opts.selector ? `find(${JSON.stringify(opts.selector)})` : 'document.body'};
+          const sel = ${JSON.stringify(opts.selector ?? null)};
           const text = ${JSON.stringify(opts.text ?? null)};
-          if (!el) return { attached: false, visible: false, text: false };
-          const r = el.getBoundingClientRect(), s = getComputedStyle(el);
-          return { attached: true, visible: r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none',
-                   text: text === null || (el.innerText || el.textContent || '').includes(text) };
+          let els;
+          if (!sel) els = [document.body];
+          else if (sel.startsWith('text=') || sel.startsWith('xpath=')) { const e = find(sel); els = e ? [e] : []; }
+          else els = [...document.querySelectorAll(sel)];
+          const isVisible = (el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+          const shown = els.filter(isVisible);
+          const pool = shown.length ? shown : els;
+          return { attached: els.length > 0, visible: shown.length > 0, count: els.length,
+                   text: text === null || pool.some(el => (el.innerText || el.textContent || '').includes(text)) };
         })()`
       })
-      const v = result?.value ?? { attached: false, visible: false, text: false }
+      const v = result?.value ?? { attached: false, visible: false, text: false, count: 0 }
+      last = v
       const stateOk = state === 'attached' ? v.attached : state === 'visible' ? v.visible : state === 'hidden' ? !v.visible : !v.attached
       ok &&= stateOk && v.text
     }
     if (ok) return
-    if (Date.now() > deadline) throw new Error(`wait_for timed out after ${timeoutMs} ms (${JSON.stringify(opts)})`)
+    if (Date.now() > deadline) {
+      let why = ''
+      if (opts.urlContains && !vp.wc.getURL().includes(opts.urlContains)) why = ` URL is ${vp.wc.getURL()}.`
+      else if (opts.selector && state === 'visible' && last.attached && !last.visible)
+        why = ` ${last.count} element(s) match "${opts.selector}" but all are hidden.`
+      else if (opts.selector && !last.attached && state !== 'detached') why = ` Nothing matches "${opts.selector}".`
+      else if (opts.text && !last.text) why = ` Text ${JSON.stringify(opts.text)} not found.`
+      throw new Error(`wait_for timed out after ${timeoutMs} ms (${JSON.stringify(opts)}).${why}`)
+    }
     await sleep(150)
   }
 }

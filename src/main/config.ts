@@ -68,6 +68,10 @@ export const paths = {
   get profiles() {
     return join(app.getPath('userData'), 'profiles.json')
   },
+  /** Saved login profiles for auto-login (passwords encrypted via safeStorage). */
+  get credentials() {
+    return join(app.getPath('userData'), 'credentials.json')
+  },
   get token() {
     return join(app.getPath('userData'), 'mcp-token.json')
   },

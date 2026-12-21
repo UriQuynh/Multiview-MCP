@@ -5,11 +5,14 @@ import type { ViewportManager } from '../viewports/ViewportManager'
 import type { ParallelFlowRunner, FlowLane } from '../viewports/ParallelFlowRunner'
 import * as auto from '../viewports/automation'
 import type { AppConfig } from '../config'
+import type { Credential, CredentialStore } from '../credentials/CredentialStore'
+import { autoLogin } from '../viewports/login'
 import type { McpActivity } from '../../shared/types'
 
 export interface ToolContext {
   manager: ViewportManager
   flows: ParallelFlowRunner
+  credentials: CredentialStore
   config: AppConfig
   uploadsDir: string
   onActivity: (a: McpActivity) => void
@@ -92,14 +95,16 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       extra_headers: z.record(z.string()).optional(),
       timezone: z.string().optional().describe('IANA zone, e.g. Asia/Ho_Chi_Minh'),
       locale: z.string().optional().describe('e.g. vi-VN'),
-      cpu_throttle: z.number().min(1).max(20).optional()
+      cpu_throttle: z.number().min(1).max(20).optional(),
+      credential: z.string().optional().describe('Name of a saved credential (save_credential). The new viewport logs in with it right away; its role and login_url fill in role / start_url when those are omitted.')
     },
     async (a) => {
+      const cred = a.credential ? await ctx.credentials.get(a.credential) : null
       const vp = await manager.create({
-        name: a.name,
-        role: a.role,
+        name: a.name ?? cred?.name,
+        role: a.role ?? cred?.role,
         persistent: a.persistent,
-        startUrl: a.start_url,
+        startUrl: cred ? undefined : a.start_url,
         presetId: a.preset_id,
         device: deviceOverride(a),
         proxy: a.proxy ?? null,
@@ -108,7 +113,73 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         locale: a.locale,
         cpuThrottle: a.cpu_throttle
       })
-      return text(vp.summary())
+      if (!cred) return text(vp.summary())
+      const login = await manager.withViewport(vp.id, (v) => autoLogin(v, { ...cred, loginUrl: a.start_url ?? cred.loginUrl }))
+      return text({ ...vp.summary(), login })
+    }
+  )
+
+  // ------------------------------------------------------------ credentials / auto-login
+
+  const credentialShape = {
+    role: z.string().optional().describe('Role tag copied to viewports created with this credential, e.g. admin / staff / customer'),
+    login_url: z.string().optional().describe('Login page; opened before filling. Omit to log in on the page the viewport is already on'),
+    username: z.string().optional(),
+    password: z.string().optional(),
+    username_selector: z.string().optional().describe('Only if auto-detection picks the wrong field'),
+    password_selector: z.string().optional(),
+    submit_selector: z.string().optional().describe('Default: the form\'s submit button, else Enter'),
+    success_url_contains: z.string().optional().describe('Login counts as done once the URL contains this (default: password field gone or URL changed)'),
+    success_text: z.string().optional().describe('…or once this text is on the page')
+  }
+  type CredArgs = { [K in keyof typeof credentialShape]?: string }
+  const fromArgs = (name: string, a: CredArgs): Credential => ({
+    name,
+    role: a.role,
+    loginUrl: a.login_url,
+    username: a.username ?? '',
+    password: a.password ?? '',
+    usernameSelector: a.username_selector,
+    passwordSelector: a.password_selector,
+    submitSelector: a.submit_selector,
+    successUrlContains: a.success_url_contains,
+    successText: a.success_text
+  })
+  const overlay = (base: Credential, a: CredArgs): Credential => {
+    const o = fromArgs(base.name, a)
+    const out: Credential = { ...base }
+    for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') (out as unknown as Record<string, unknown>)[k] = v
+    return out
+  }
+
+  tool(
+    'save_credential',
+    'Save (or update) a named login, e.g. "admin" or "staff-1", so viewports can log in with login_viewport / create_viewport(credential) without typing. The password is stored encrypted in the OS keychain-backed store and is never returned.',
+    { name: z.string(), ...credentialShape, username: z.string(), password: z.string() },
+    async (a) => text({ saved: await ctx.credentials.save(fromArgs(a.name, a)) })
+  )
+
+  tool('list_credentials', 'List saved logins (name, role, username, login_url). Passwords are never shown.', {}, async () => text(await ctx.credentials.list()))
+
+  tool('delete_credential', 'Delete a saved login.', { name: z.string() }, async (a) => text({ deleted: await ctx.credentials.delete(a.name) }))
+
+  tool(
+    'login_viewport',
+    'Log a viewport in: opens the login page, finds the username/password fields (also two-step username → Next → password forms), fills them, submits and waits until the login completes. Use a saved credential by name, or pass username/password inline (add save_as to keep them). Inline fields override the saved ones.',
+    {
+      viewport_id: viewportId,
+      credential: z.string().optional().describe('Saved credential name (list_credentials)'),
+      ...credentialShape,
+      save_as: z.string().optional().describe('Also save the inline login under this name'),
+      timeout_ms: z.number().int().optional()
+    },
+    async (a) => {
+      let cred = a.credential ? await ctx.credentials.get(a.credential) : fromArgs(a.save_as ?? 'inline', a)
+      if (a.credential) cred = overlay(cred, a)
+      if (!cred.username || !cred.password) throw new Error('Give credential (a saved name) or username + password.')
+      if (a.save_as) await ctx.credentials.save({ ...cred, name: a.save_as })
+      const result = await manager.withViewport(a.viewport_id, (vp) => autoLogin(vp, cred, a.timeout_ms ?? 30_000))
+      return text({ credential: cred.name, username: cred.username, ...result })
     }
   )
 
