@@ -161,7 +161,7 @@ Example client configs:
 | Group | Tools |
 |---|---|
 | Sessions | `create_viewport`, `destroy_viewport` (opt. `purge`), `list_viewports`, `list_device_presets`, `set_device_preset` (preset or custom W×H/DPR/touch/UA), `assign_proxy`, `configure_viewport` (headers, timezone, locale, CPU throttle, name, role), `clear_session_data` |
-| Navigation & input | `navigate` (url / back / forward / reload, wait for none, domcontentloaded, load, networkidle), `click`, `fill`, `press_key`, `scroll`, `upload_file`, `wait_for`, `evaluate_script` (can be disabled) |
+| Navigation & input | `navigate` (url / back / forward / reload, wait for none, domcontentloaded, load, networkidle), `click`, `fill`, `press_key`, `scroll`, `upload_file`, `wait_for`, `evaluate_script` (can be disabled). `navigate`, `click`, `fill` and `press_key` take `snapshot: true` to return url, title and the accessibility tree after the action (one call instead of two) |
 | Logins | `save_credential`, `list_credentials`, `delete_credential` (named logins in `credentials.json`, passwords encrypted with Electron safeStorage and never returned), `login_viewport` (auto-detects username/password/submit, handles two-step forms, waits for success), `create_viewport(credential=...)` logs the new pane in right away |
 | Inspection | `capture_screenshot` (one, several, or all panes for grid comparison), `get_accessibility_tree` (with `[ref=N]` handles), `query_dom`, `get_console_logs`, `get_network_errors` |
 | Parallel | `execute_parallel_flow` (lanes by `viewport_id` or `role`, steps: navigate, click, fill, press_key, scroll, wait_for, assert, screenshot, sleep, barrier, evaluate) |
