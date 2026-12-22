@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { ViewportManager } from '../viewports/ViewportManager'
+import type { Viewport } from '../viewports/Viewport'
 import type { ParallelFlowRunner, FlowLane } from '../viewports/ParallelFlowRunner'
 import * as auto from '../viewports/automation'
 import type { AppConfig } from '../config'
@@ -21,6 +22,37 @@ export interface ToolContext {
 type Content = CallToolResult['content']
 
 const text = (value: unknown): Content => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
+
+// Optional page state after an action, so the agent does not need a second call just to look.
+const snapshotShape = {
+  snapshot: z
+    .boolean()
+    .optional()
+    .describe('Also return the page state after the action: url, title and the accessibility tree with [ref=N] (saves a separate get_accessibility_tree call)'),
+  snapshot_max_nodes: z.number().int().optional().describe('Node limit for snapshot (default 300)')
+}
+
+async function settle(vp: Viewport, ms = 2000): Promise<void> {
+  // Give a click/keypress a moment to start a navigation or re-render, then wait for loading to stop.
+  await new Promise((r) => setTimeout(r, 120))
+  if (!vp.wc.isLoading()) return
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(t)
+      vp.wc.off('did-stop-loading', done)
+      resolve()
+    }
+    const t = setTimeout(done, ms)
+    vp.wc.on('did-stop-loading', done)
+  })
+}
+
+async function withSnapshot(vp: Viewport, a: { snapshot?: boolean; snapshot_max_nodes?: number }, result: Content): Promise<Content> {
+  if (!a.snapshot) return result
+  await settle(vp)
+  const tree = await auto.accessibilityTree(vp, { maxNodes: a.snapshot_max_nodes ?? 300 })
+  return [...result, { type: 'text', text: `--- page after action ---\nurl: ${vp.wc.getURL()}\ntitle: ${vp.wc.getTitle()}\n\n${tree}` }]
+}
 
 const viewportId = z.string().describe('Target viewport id (from list_viewports / create_viewport). Every action is scoped to this one viewport.')
 const targetShape = {
@@ -258,12 +290,14 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       url: z.string().optional(),
       action: z.enum(['back', 'forward', 'reload']).optional(),
       wait_until: z.enum(['none', 'domcontentloaded', 'load', 'networkidle']).optional().describe('default: load'),
-      timeout_ms: z.number().int().optional()
+      timeout_ms: z.number().int().optional(),
+      ...snapshotShape
     },
     async (a) => {
       if (!a.url && !a.action) throw new Error('Give url or action')
       return manager.withViewport(a.viewport_id, async (vp) => {
         await vp.navigate({ url: a.url, action: a.action }, a.wait_until ?? 'load', a.timeout_ms ?? 30_000)
+        if (a.snapshot) return withSnapshot(vp, a, [])
         return text({ url: vp.wc.getURL(), title: vp.wc.getTitle() })
       })
     }
@@ -272,33 +306,33 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
   tool(
     'click',
     'Click an element (auto-waits until it exists, is visible, enabled and not covered).',
-    { viewport_id: viewportId, ...targetShape, button: z.enum(['left', 'right', 'middle']).optional(), double: z.boolean().optional(), force: z.boolean().optional(), timeout_ms: z.number().int().optional() },
+    { viewport_id: viewportId, ...targetShape, button: z.enum(['left', 'right', 'middle']).optional(), double: z.boolean().optional(), force: z.boolean().optional(), timeout_ms: z.number().int().optional(), ...snapshotShape },
     async (a) =>
       manager.withViewport(a.viewport_id, async (vp) => {
         const at = await auto.click(vp, a, { button: a.button, clickCount: a.double ? 2 : 1, force: a.force, timeoutMs: a.timeout_ms })
-        return text({ clicked: a.selector ?? `ref=${a.ref}`, at })
+        return withSnapshot(vp, a, text({ clicked: a.selector ?? `ref=${a.ref}`, at }))
       })
   )
 
   tool(
     'fill',
     'Type into an input / textarea / contenteditable (replaces current value by default) or choose a <select> option by value or label.',
-    { viewport_id: viewportId, ...targetShape, value: z.string(), clear: z.boolean().optional(), timeout_ms: z.number().int().optional() },
+    { viewport_id: viewportId, ...targetShape, value: z.string(), clear: z.boolean().optional(), timeout_ms: z.number().int().optional(), ...snapshotShape },
     async (a) =>
       manager.withViewport(a.viewport_id, async (vp) => {
         const value = await auto.fill(vp, a, a.value, { clear: a.clear, timeoutMs: a.timeout_ms })
-        return text({ value })
+        return withSnapshot(vp, a, text({ value }))
       })
   )
 
   tool(
     'press_key',
     'Press a key or combo in the focused element: "Enter", "Tab", "Escape", "ArrowDown", "a", "Shift+Tab", "Control+A".',
-    { viewport_id: viewportId, key: z.string(), repeat: z.number().int().min(1).max(50).optional() },
+    { viewport_id: viewportId, key: z.string(), repeat: z.number().int().min(1).max(50).optional(), ...snapshotShape },
     async (a) =>
       manager.withViewport(a.viewport_id, async (vp) => {
         await auto.pressKey(vp, a.key, a.repeat ?? 1)
-        return text(`pressed ${a.key}`)
+        return withSnapshot(vp, a, text(`pressed ${a.key}`))
       })
   )
 
