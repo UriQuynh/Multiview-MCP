@@ -75,7 +75,7 @@ export async function listAndroidTargets(sdk: string): Promise<Omit<DeviceTarget
   ]
 }
 
-const KEYCODES: Record<DeviceKey, string> = {
+const KEYCODES: Record<Exclude<DeviceKey, 'rotate'>, string> = {
   home: 'HOME',
   back: 'BACK',
   recents: 'APP_SWITCH',
@@ -299,7 +299,7 @@ export class AndroidDriver implements DeviceDriver {
       still = setTimeout(async () => {
         const png = await this.screenshot().catch(() => null)
         if (stopped) return
-        if (png) onFrame({ codec: 'image', data: png })
+        if (png) onFrame({ codec: 'image', data: png, rotation: 0 })
         settle(3000)
       }, ms)
     }
@@ -494,6 +494,11 @@ export class AndroidDriver implements DeviceDriver {
   }
 
   async press(key: DeviceKey): Promise<void> {
+    if (key === 'rotate') {
+      if (!('avd' in this.target)) throw new Error('Turn the phone itself to rotate it.')
+      await this.adb(['emu', 'rotate'])
+      return
+    }
     const name = GRPC_KEYS[key]
     if (this.grpc && name) return this.grpc.pressKey(name)
     await this.sh(`input keyevent KEYCODE_${KEYCODES[key]}`)

@@ -139,6 +139,11 @@ export function DeviceCell({ device, focused, big, maximized, onFocus, onToggleM
             ▢
           </button>
         )}
+        {!device.physical && (
+          <button type="button" className="icon" title="Rotate" onClick={() => press('rotate')}>
+            ⟳
+          </button>
+        )}
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Open a URL or deep link on the device" spellCheck={false} />
       </form>
       {note && (

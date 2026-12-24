@@ -24,17 +24,26 @@
     "productName": "Multiview MCP",
     "files": [
       "out/**",
-      "package.json"
+      "package.json",
+      "!node_modules/@expo/serve-sim/**",
+      "node_modules/@expo/serve-sim/{package.json,LICENSE}",
+      "node_modules/@expo/serve-sim/dist/{native,bin}/**"
     ],
     "mac": {
       "target": "dir",
       "category": "public.app-category.developer-tools",
       "identity": null
-    }
+    },
+    "asarUnpack": [
+      "node_modules/@expo/serve-sim/**"
+    ]
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "3.25.76"
+  },
+  "optionalDependencies": {
+    "@expo/serve-sim": "0.16.0"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

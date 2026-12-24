@@ -139,14 +139,13 @@ export interface DeviceSummary {
 
 export type DeviceFrame =
   | { codec: 'h264'; key: boolean; data: Uint8Array }
-  /** An encoded still (PNG or JPEG). */
-  | { codec: 'image'; data: Uint8Array }
-  /** Raw picture of the unrotated panel; turn it `rotation` quarter turns counterclockwise to view it. */
+  /** `rotation`: quarter turns counterclockwise that put the picture upright. Image is a PNG or JPEG, rgba is raw. */
+  | { codec: 'image'; data: Uint8Array; rotation: number }
   | { codec: 'rgba'; width: number; height: number; rotation: number; data: Uint8Array }
 
 export type TouchPhase = 'down' | 'move' | 'up'
 
-export const DEVICE_KEYS = ['home', 'back', 'recents', 'enter', 'backspace', 'tab', 'escape', 'up', 'down', 'left', 'right', 'power', 'volume_up', 'volume_down'] as const
+export const DEVICE_KEYS = ['home', 'back', 'recents', 'enter', 'backspace', 'tab', 'escape', 'up', 'down', 'left', 'right', 'power', 'volume_up', 'volume_down', 'rotate'] as const
 export type DeviceKey = (typeof DEVICE_KEYS)[number]
 
 /** IPC channel names, shared to avoid typos between processes. */

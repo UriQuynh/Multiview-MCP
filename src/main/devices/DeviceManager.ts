@@ -3,6 +3,7 @@ import type { DeviceFrame, DeviceSummary, DeviceTarget, DeviceTargets } from '..
 import { KeyedSerialQueue } from '../util/serial'
 import { availableMemoryMB } from '../viewports/ResourceGuard'
 import { AndroidDriver, findAndroidSdk, listAndroidTargets } from './AndroidDriver'
+import { IosDriver, iosProblem, listIosTargets } from './IosDriver'
 import type { DeviceDriver } from './DeviceDriver'
 
 /** An emulator needs about 2 GB; starting one without it makes the whole computer swap. */
@@ -37,11 +38,21 @@ export class DeviceManager extends EventEmitter {
         })
       : []
     if (sdk && found.length === 0) problems.push('Android: no virtual device yet. Create one in Android Studio > Device Manager.')
-    return { targets: found.map((t) => ({ ...t, open: this.devices.has(t.id) })), problems }
+    const noIos = iosProblem()
+    const ios = noIos
+      ? []
+      : await listIosTargets().catch((err: Error) => {
+          problems.push(`iOS: ${err.message}`)
+          return null
+        })
+    if (noIos) problems.push(noIos)
+    if (!noIos && ios?.length === 0) problems.push('iOS: no simulator yet. Add one in Xcode > Settings > Components.')
+    return { targets: [...found, ...(ios ?? [])].map((t) => ({ ...t, open: this.devices.has(t.id) })), problems }
   }
 
   private driverFor(target: DeviceTarget): DeviceDriver {
     const ref = target.id.slice(target.id.indexOf(':') + 1)
+    if (target.platform === 'ios') return new IosDriver(ref)
     return new AndroidDriver(findAndroidSdk()!, target.physical ? { serial: ref } : { avd: ref })
   }
 

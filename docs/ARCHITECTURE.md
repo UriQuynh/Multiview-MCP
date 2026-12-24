@@ -77,9 +77,10 @@ canvas scroll) reports every placeholder's rectangle to main, which calls
 
 ### Device panes (real emulators and phones)
 
-`src/main/devices` opens Android Emulators and USB phones next to the viewports.
+`src/main/devices` opens Android Emulators, iOS Simulators and USB Android phones next to the viewports.
 `DeviceManager` owns the panes, `DeviceDriver` is the interface each platform implements, and
-`AndroidDriver` implements it with the SDK's own tools. Unlike viewports, these panes are plain
+`AndroidDriver` implements it with the SDK's own tools, `IosDriver` with `simctl` and the native
+addon of [`@expo/serve-sim`](https://github.com/expo/expo-device-hub) (Apache-2.0). Unlike viewports, these panes are plain
 HTML: main forwards frames over IPC and the shell draws them on a canvas, only while the pane
 is mounted.
 
@@ -95,6 +96,15 @@ is mounted.
   again. That path therefore shows a screenshot once the picture has been still for 400 ms.
 * gRPC pictures and touches use the unrotated panel; `toNatural` and `DeviceScreen` turn them.
 * MCP coordinates are dp, the same as one pixel of `device_screenshot`.
+* **iOS**: `simctl` boots, installs and opens URLs. Picture (JPEG, at most 30 fps), touch, keys and
+  the accessibility tree come from the addon, which uses Apple's private simulator frameworks. It
+  runs in its own process per simulator (`ios-helper.ts`), so a crash there only ends that pane,
+  and a new Xcode may need a newer version of the package. Its picture and touches use the
+  unrotated panel (`turnsFor`, `toPanel`).
+* Text a US keyboard cannot type goes through the simulator's clipboard. iOS then asks whether the
+  app may paste; `ownPasteButton` answers that question only when the text came from this app.
+* The package is an optional dependency (Apple silicon only). Only its addon and WebRTC framework
+  are packed, outside the asar.
 * An emulator needs about 2 GB, so starting one is refused when less than 2.5 GB is available.
 
 ### How device emulation is done

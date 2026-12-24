@@ -29,7 +29,7 @@ export function AddDeviceDialog({ onCancel, onOpen }: { onCancel: () => void; on
     <div className="modal-backdrop" onMouseDown={onCancel}>
       <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
         <h2>Open a device</h2>
-        <p className="muted">Runs a real Android system inside a pane. The first start can take a minute or more.</p>
+        <p className="muted">Runs a real Android or iOS system inside a pane. The first start can take a minute or more.</p>
         {!found && !error && <p className="muted">Looking for devices…</p>}
         {(['android', 'ios'] as const).map((platform) => {
           const list = found?.targets.filter((t) => t.platform === platform) ?? []
