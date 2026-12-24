@@ -17,7 +17,7 @@ flowchart LR
     direction LR
     subgraph Main["Main process (Node)"]
       MCP["McpHost<br/>stdio · Streamable HTTP · legacy SSE<br/>Bearer auth · Host/Origin checks"]
-      TOOLS["Tool layer (22 tools)<br/>zod-validated, viewport_id scoped"]
+      TOOLS["Tool layer (36 tools)<br/>zod-validated, viewport_id scoped"]
       FLOW["ParallelFlowRunner<br/>lanes · barriers"]
       VM["ViewportManager<br/>per-viewport serial queue"]
       RG["ResourceGuard<br/>admission · fps · auto-sleep · flush"]
@@ -74,6 +74,28 @@ canvas scroll) reports every placeholder's rectangle to main, which calls
   hides partially visible panes, which show a placeholder instead);
 * while any HTML overlay is open (the Add dialog), all rects are sent as hidden;
 * panes the UI did not place (other tabs in tab mode) are hidden by main.
+
+### Device panes (real emulators and phones)
+
+`src/main/devices` opens Android Emulators and USB phones next to the viewports.
+`DeviceManager` owns the panes, `DeviceDriver` is the interface each platform implements, and
+`AndroidDriver` implements it with the SDK's own tools. Unlike viewports, these panes are plain
+HTML: main forwards frames over IPC and the shell draws them on a canvas, only while the pane
+is mounted.
+
+| | Emulator | USB phone, or an emulator started without a gRPC token |
+|---|---|---|
+| Picture | gRPC `streamScreenshot`, raw RGBA, at most 30 fps | `screenrecord` H.264, decoded with WebCodecs |
+| Touch | gRPC `sendTouch` | emulator console, or `input motionevent` on phones |
+| Text | gRPC `sendKey`; accents through the clipboard | `input text`, ASCII only |
+
+* `EmulatorGrpc` is a small hand-written client on `node:http2`; the token comes from the file
+  the emulator advertises itself in (`avd/running/pid_*.ini`).
+* The encoder behind `screenrecord` holds back the last pictures until the screen changes
+  again. That path therefore shows a screenshot once the picture has been still for 400 ms.
+* gRPC pictures and touches use the unrotated panel; `toNatural` and `DeviceScreen` turn them.
+* MCP coordinates are dp, the same as one pixel of `device_screenshot`.
+* An emulator needs about 2 GB, so starting one is refused when less than 2.5 GB is available.
 
 ### How device emulation is done
 
@@ -164,6 +186,7 @@ Example client configs:
 | Navigation & input | `navigate` (url / back / forward / reload, wait for none, domcontentloaded, load, networkidle), `click`, `fill`, `press_key`, `scroll`, `upload_file`, `wait_for`, `evaluate_script` (can be disabled). `navigate`, `click`, `fill` and `press_key` take `snapshot: true` to return url, title and the accessibility tree after the action (one call instead of two) |
 | Logins | `save_credential`, `list_credentials`, `delete_credential` (named logins in `credentials.json`, passwords encrypted with Electron safeStorage and never returned), `login_viewport` (auto-detects username/password/submit, handles two-step forms, waits for success), `create_viewport(credential=...)` logs the new pane in right away |
 | Inspection | `capture_screenshot` (one, several, or all panes for grid comparison), `get_accessibility_tree` (with `[ref=N]` handles), `query_dom`, `get_console_logs`, `get_network_errors` |
+| Devices | `list_devices`, `open_device`, `close_device`, `device_open_url`, `get_device_ui`, `device_screenshot`, `device_tap`, `device_swipe`, `device_type`, `device_press` |
 | Parallel | `execute_parallel_flow` (lanes by `viewport_id` or `role`, steps: navigate, click, fill, press_key, scroll, wait_for, assert, screenshot, sleep, barrier, evaluate) |
 
 Example parallel flow (admin approves what the customer submits):

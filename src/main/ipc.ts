@@ -1,6 +1,7 @@
-import { clipboard, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { IPC, type CellRect, type McpActivity, type ViewportSettings } from '../shared/types'
+import { clipboard, dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { IPC, type CellRect, type DeviceKey, type McpActivity, type TouchPhase, type ViewportSettings } from '../shared/types'
 import type { ViewportManager, CreateViewportInput } from './viewports/ViewportManager'
+import type { DeviceManager } from './devices/DeviceManager'
 import type { McpHost } from './mcp/McpHost'
 import { loadOrCreateToken } from './config'
 
@@ -9,7 +10,7 @@ import { loadOrCreateToken } from './config'
  * a page loaded inside a viewport can never reach the manager, even if it found a way
  * to send IPC (it has no preload API for it anyway).
  */
-export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, mcp: McpHost, tokenRef: { token: string }): (a: McpActivity) => void {
+export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, devices: DeviceManager, mcp: McpHost, tokenRef: { token: string }): (a: McpActivity) => void {
   const guard =
     <A extends unknown[], R>(fn: (...args: A) => R) =>
     (e: IpcMainInvokeEvent, ...args: A): R => {
@@ -56,6 +57,40 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, m
     })
   )
   ipcMain.handle(IPC.mcpCopyToken, guard(() => clipboard.writeText(tokenRef.token)))
+
+  ipcMain.handle(IPC.deviceTargets, guard(() => devices.targets()))
+  ipcMain.handle(IPC.listDevices, guard(() => devices.list()))
+  ipcMain.handle(IPC.openDevice, guard((id: string) => devices.open(id)))
+  ipcMain.handle(IPC.closeDevice, guard((id: string) => devices.close(id)))
+  ipcMain.handle(IPC.deviceStream, guard((id: string, on: boolean) => devices.setStreaming(id, on)))
+  ipcMain.handle(IPC.deviceTouch, guard((id: string, phase: TouchPhase, x: number, y: number) => devices.live(id).touch(phase, x, y)))
+  ipcMain.handle(IPC.deviceType, guard((id: string, text: string) => devices.withDevice(id, (d) => d.type(text))))
+  ipcMain.handle(IPC.devicePress, guard((id: string, key: DeviceKey) => devices.withDevice(id, (d) => d.press(key))))
+  ipcMain.handle(
+    IPC.deviceOpenUrl,
+    guard((id: string, url: string) => devices.withDevice(id, (d) => d.openUrl(/^[a-z][\w+.-]*:\/\//i.test(url) ? url : `${/^(localhost|127\.|10\.|192\.168\.)/.test(url) ? 'http' : 'https'}://${url}`)))
+  )
+  ipcMain.handle(
+    IPC.deviceInstall,
+    guard(async (id: string) => {
+      const android = devices.list().find((d) => d.id === id)?.platform === 'android'
+      const picked = await dialog.showOpenDialog(win, {
+        title: 'Install an app on the device',
+        properties: ['openFile'],
+        filters: [android ? { name: 'Android app', extensions: ['apk'] } : { name: 'iOS Simulator app', extensions: ['app'] }]
+      })
+      const path = picked.filePaths[0]
+      if (picked.canceled || !path) return null
+      await devices.withDevice(id, (d) => d.install(path))
+      return path.split(/[\\/]/).pop()!
+    })
+  )
+  devices.on('changed', (list) => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.devicesChanged, list)
+  })
+  devices.on('frame', (id, frame) => {
+    if (!win.isDestroyed()) win.webContents.send(IPC.deviceFrame, id, frame)
+  })
 
   manager.on('changed', (list) => {
     if (!win.isDestroyed()) win.webContents.send(IPC.viewportsChanged, list)

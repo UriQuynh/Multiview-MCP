@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { DeviceProfile, McpActivity, McpStatus, ViewportSummary } from '../../shared/types'
+import type { DeviceProfile, DeviceSummary, McpActivity, McpStatus, ViewportSummary } from '../../shared/types'
 import '../../preload/shell.d'
 import { Toolbar, type LayoutMode } from './components/Toolbar'
 import { ViewportGrid, type Span } from './components/ViewportGrid'
 import { AddViewportDialog } from './components/AddViewportDialog'
+import { AddDeviceDialog } from './components/AddDeviceDialog'
 import { SidePanel } from './components/SidePanel'
 
 const api = window.shellApi
 
 export function App() {
   const [viewports, setViewports] = useState<ViewportSummary[]>([])
+  const [devices, setDevices] = useState<DeviceSummary[]>([])
   const [presets, setPresets] = useState<DeviceProfile[]>([])
   const [mcp, setMcp] = useState<McpStatus | null>(null)
   const [activity, setActivity] = useState<McpActivity[]>([])
@@ -19,6 +21,7 @@ export function App() {
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [mirroring, setMirroring] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [deviceDialogOpen, setDeviceDialogOpen] = useState(false)
   const [panelOpen, setPanelOpen] = useState(true)
   const [maximizedId, setMaximizedId] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -58,23 +61,26 @@ export function App() {
 
   useEffect(() => {
     void api.listViewports().then(setViewports)
+    void api.listDevices().then(setDevices)
     void api.listPresets().then(setPresets)
     void api.mcpStatus().then(setMcp)
     const offV = api.onViewportsChanged(setViewports)
+    const offD = api.onDevicesChanged(setDevices)
     const offA = api.onMcpActivity((a) => setActivity((prev) => [a, ...prev].slice(0, 200)))
     const t = setInterval(() => void api.mcpStatus().then(setMcp), 5000)
     return () => {
       offV()
+      offD()
       offA()
       clearInterval(t)
     }
   }, [])
 
   useEffect(() => {
-    if (!focusedId && viewports[0]) setFocusedId(viewports[0].id)
-    if (focusedId && !viewports.some((v) => v.id === focusedId)) setFocusedId(viewports[0]?.id ?? null)
-    if (maximizedId && !viewports.some((v) => v.id === maximizedId)) setMaximizedId(null)
-  }, [viewports, focusedId, maximizedId])
+    const ids = [...viewports, ...devices].map((x) => x.id)
+    if (focusedId ? !ids.includes(focusedId) : ids.length > 0) setFocusedId(ids[0] ?? null)
+    if (maximizedId && !ids.includes(maximizedId)) setMaximizedId(null)
+  }, [viewports, devices, focusedId, maximizedId])
 
   // Esc leaves the enlarged pane.
   useEffect(() => {
@@ -115,15 +121,17 @@ export function App() {
         onMirroring={setMirror}
         broadcastCount={broadcastIds.length}
         onAdd={() => setDialogOpen(true)}
+        onAddDevice={() => setDeviceDialogOpen(true)}
         onCopyToken={() => void api.copyToken()}
         onRotateToken={() => void api.rotateToken().then(setMcp)}
         panelOpen={panelOpen}
         onTogglePanel={() => setPanelOpen((p) => !p)}
-        count={viewports.length}
+        count={viewports.length + devices.length}
       />
       <div className="body">
         <ViewportGrid
           viewports={viewports}
+          devices={devices}
           presets={presets}
           layout={layout}
           columns={columns}
@@ -137,7 +145,7 @@ export function App() {
             setMaximizedId((cur) => (cur === id ? null : id))
           }}
           // Native views are drawn above HTML: hide them while any HTML overlay is open.
-          suspended={dialogOpen || dragging}
+          suspended={dialogOpen || deviceDialogOpen || dragging}
           onDragging={setDragging}
           spans={spans}
           onSpan={setSpan}
@@ -145,6 +153,16 @@ export function App() {
         />
         {panelOpen && <SidePanel viewport={focused} activity={activity} mcp={mcp} />}
       </div>
+      {deviceDialogOpen && (
+        <AddDeviceDialog
+          onCancel={() => setDeviceDialogOpen(false)}
+          onOpen={async (id) => {
+            await api.openDevice(id)
+            setDeviceDialogOpen(false)
+            focus(id)
+          }}
+        />
+      )}
       {dialogOpen && (
         <AddViewportDialog
           presets={presets}

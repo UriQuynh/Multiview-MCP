@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webFrame } from 'electron'
-import { IPC, type CellRect, type McpActivity, type McpStatus, type ViewportSummary } from '../shared/types'
+import { IPC, type CellRect, type DeviceFrame, type DeviceSummary, type McpActivity, type McpStatus, type ViewportSummary } from '../shared/types'
 import type { ShellApi } from './shell.d'
 
 // Narrow, typed API. No raw ipcRenderer is exposed to the shell renderer.
@@ -26,6 +26,26 @@ const api: ShellApi = {
   mcpStatus: () => ipcRenderer.invoke(IPC.mcpStatus),
   rotateToken: () => ipcRenderer.invoke(IPC.mcpRotateToken),
   copyToken: () => ipcRenderer.invoke(IPC.mcpCopyToken),
+  deviceTargets: () => ipcRenderer.invoke(IPC.deviceTargets),
+  listDevices: () => ipcRenderer.invoke(IPC.listDevices),
+  openDevice: (id) => ipcRenderer.invoke(IPC.openDevice, id),
+  closeDevice: (id) => ipcRenderer.invoke(IPC.closeDevice, id),
+  deviceStream: (id, on) => ipcRenderer.invoke(IPC.deviceStream, id, on),
+  deviceTouch: (id, phase, x, y) => ipcRenderer.invoke(IPC.deviceTouch, id, phase, x, y),
+  deviceType: (id, text) => ipcRenderer.invoke(IPC.deviceType, id, text),
+  devicePress: (id, key) => ipcRenderer.invoke(IPC.devicePress, id, key),
+  deviceOpenUrl: (id, url) => ipcRenderer.invoke(IPC.deviceOpenUrl, id, url),
+  deviceInstall: (id) => ipcRenderer.invoke(IPC.deviceInstall, id),
+  onDevicesChanged: (cb: (list: DeviceSummary[]) => void) => {
+    const l = (_e: unknown, list: DeviceSummary[]) => cb(list)
+    ipcRenderer.on(IPC.devicesChanged, l)
+    return () => void ipcRenderer.off(IPC.devicesChanged, l)
+  },
+  onDeviceFrame: (cb: (id: string, frame: DeviceFrame) => void) => {
+    const l = (_e: unknown, id: string, frame: DeviceFrame) => cb(id, frame)
+    ipcRenderer.on(IPC.deviceFrame, l)
+    return () => void ipcRenderer.off(IPC.deviceFrame, l)
+  },
   onViewportsChanged: (cb: (list: ViewportSummary[]) => void) => {
     const l = (_e: unknown, list: ViewportSummary[]) => cb(list)
     ipcRenderer.on(IPC.viewportsChanged, l)

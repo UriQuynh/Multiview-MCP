@@ -6,6 +6,7 @@ import { CredentialStore } from './credentials/CredentialStore'
 import { SessionPartitionStore } from './viewports/SessionPartitionStore'
 import { ViewportManager } from './viewports/ViewportManager'
 import { ParallelFlowRunner } from './viewports/ParallelFlowRunner'
+import { DeviceManager } from './devices/DeviceManager'
 import { McpHost } from './mcp/McpHost'
 import { registerShellIpc } from './ipc'
 import { discoverEndpoint, runStdioBridge } from '../bridge/bridge'
@@ -19,6 +20,10 @@ if (STDIO_MODE) {
   console.info = console.error
   console.warn = console.error
 }
+
+// For automated tests: run the whole app without showing a window or Dock icon.
+const HIDDEN = process.env.MULTIVIEW_HIDDEN === '1'
+if (HIDDEN) app.dock?.hide()
 
 // Allow side-by-side instances (CI, multiple workspaces) with separate profile roots.
 if (process.env.MULTIVIEW_USER_DATA) app.setPath('userData', process.env.MULTIVIEW_USER_DATA)
@@ -70,12 +75,14 @@ async function main(): Promise<void> {
     minWidth: 960,
     minHeight: 600,
     title: 'Multiview MCP Workspace',
+    show: !HIDDEN,
     backgroundColor: '#0f1115',
     webPreferences: {
       preload: join(__dirname, '../preload/shell.js'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      backgroundThrottling: !HIDDEN
     }
   })
   // The shell never navigates away or opens windows; external links go to the OS browser.
@@ -89,14 +96,16 @@ async function main(): Promise<void> {
   manager = new ViewportManager(win, store, cfg, join(__dirname, '../preload/viewport.js'))
   const flows = new ParallelFlowRunner(manager, { allowEvaluate: cfg.mcp.allowEvaluate })
 
+  const devices = new DeviceManager()
+
   let pushActivity: (a: McpActivity) => void = () => undefined
   mcp = new McpHost(
     cfg,
-    { manager, flows, credentials: new CredentialStore(paths.credentials), config: cfg, uploadsDir: paths.uploads, onActivity: (a) => pushActivity(a) },
+    { manager, devices, flows, credentials: new CredentialStore(paths.credentials), config: cfg, uploadsDir: paths.uploads, onActivity: (a) => pushActivity(a) },
     tokenRef.token,
     paths.endpoint
   )
-  pushActivity = registerShellIpc(win, manager, mcp, tokenRef)
+  pushActivity = registerShellIpc(win, manager, devices, mcp, tokenRef)
 
   if (process.env.ELECTRON_RENDERER_URL) await win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else await win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -120,7 +129,9 @@ async function main(): Promise<void> {
     e.preventDefault()
     void (async () => {
       await mcp?.stop().catch(() => undefined)
+      // Logins first: an emulator can take a while to shut down.
       await manager?.flushAll().catch(() => undefined)
+      await devices.disposeAll()
       manager?.disposeAll()
       app.quit()
     })()

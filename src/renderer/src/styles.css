@@ -69,3 +69,14 @@ button.danger:hover { color: var(--bad); }
 .form-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .check { flex-direction: row !important; align-items: center; }
 .error { color: var(--bad); margin-top: 8px; }
+.cell.device .cell-head { cursor: default; }
+.device-body { display: grid; place-items: center; overflow: hidden; }
+.device-body canvas { max-width: 100%; max-height: 100%; min-height: 0; min-width: 0; object-fit: contain; outline: none; touch-action: none; cursor: pointer; border-radius: 6px; }
+.device-body canvas:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.device-note { border-radius: 0; border-width: 0 0 1px; text-align: left; white-space: normal; color: var(--warn); font-size: 12px; }
+.device-error { max-width: 340px; padding: 12px; display: grid; gap: 10px; justify-items: center; text-align: center; color: var(--text); }
+.device-list { display: flex; flex-direction: column; gap: 4px; }
+.device-list h3 { margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
+.device-list button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 7px 10px; }
+.device-list button:disabled { opacity: .55; cursor: default; }
+.modal { max-height: calc(100vh - 48px); overflow: auto; }

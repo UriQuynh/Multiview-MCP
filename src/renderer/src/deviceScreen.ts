@@ -1,0 +1,98 @@
+import type { DeviceFrame } from '../../shared/types'
+
+/** Draws a device's frames on a canvas. The canvas takes the size of the picture. */
+export class DeviceScreen {
+  private decoder: VideoDecoder | null = null
+  private codec = ''
+  private waitingForKey = true
+  private n = 0
+  private closed = false
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly onFirstFrame: () => void
+  ) {}
+
+  push(frame: DeviceFrame): void {
+    if (this.closed) return
+    if (frame.codec === 'rgba') {
+      const { width, height, rotation, data } = frame
+      const image = new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), width, height)
+      if (rotation === 0) {
+        this.resize(width, height)
+        this.canvas.getContext('2d')!.putImageData(image, 0, 0)
+      } else {
+        const upright = new OffscreenCanvas(width, height)
+        upright.getContext('2d')!.putImageData(image, 0, 0)
+        if (rotation % 2) this.resize(height, width)
+        else this.resize(width, height)
+        const ctx = this.canvas.getContext('2d')!
+        ctx.save()
+        ctx.translate(this.canvas.width / 2, this.canvas.height / 2)
+        ctx.rotate((-rotation * Math.PI) / 2)
+        ctx.drawImage(upright, -width / 2, -height / 2)
+        ctx.restore()
+      }
+      this.onFirstFrame()
+      return
+    }
+    if (frame.codec === 'image') {
+      const n = this.n
+      void createImageBitmap(new Blob([frame.data as Uint8Array<ArrayBuffer>])).then((b) => {
+        // Video that arrived while this was decoding is newer.
+        if (n === this.n) this.draw(b, b.width, b.height)
+        b.close()
+      })
+      return
+    }
+    if (frame.key) {
+      const codec = codecOf(frame.data)
+      if (codec && (codec !== this.codec || this.decoder?.state !== 'configured')) this.configure(codec)
+      this.waitingForKey = false
+    }
+    if (this.waitingForKey || this.decoder?.state !== 'configured') return
+    this.decoder.decode(new EncodedVideoChunk({ type: frame.key ? 'key' : 'delta', timestamp: this.n++ * 1000, data: frame.data as Uint8Array<ArrayBuffer> }))
+  }
+
+  private configure(codec: string): void {
+    if (this.decoder && this.decoder.state !== 'closed') this.decoder.close()
+    this.codec = codec
+    this.decoder = new VideoDecoder({
+      output: (f) => {
+        this.draw(f, f.displayWidth, f.displayHeight)
+        f.close()
+      },
+      error: () => (this.waitingForKey = true)
+    })
+    // No description: the stream is Annex B and carries its own SPS / PPS.
+    this.decoder.configure({ codec, optimizeForLatency: true })
+  }
+
+  private draw(src: CanvasImageSource, width: number, height: number): void {
+    if (this.closed) return
+    this.resize(width, height)
+    this.canvas.getContext('2d')!.drawImage(src, 0, 0)
+    this.onFirstFrame()
+  }
+
+  private resize(width: number, height: number): void {
+    if (this.canvas.width === width && this.canvas.height === height) return
+    this.canvas.width = width
+    this.canvas.height = height
+  }
+
+  close(): void {
+    this.closed = true
+    if (this.decoder && this.decoder.state !== 'closed') this.decoder.close()
+  }
+}
+
+/** "avc1.PPCCLL" from the SPS in an Annex B key frame. */
+function codecOf(b: Uint8Array): string | null {
+  for (let i = 0; i + 6 < b.length; i++) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1 && (b[i + 3]! & 0x1f) === 7) {
+      return 'avc1.' + [b[i + 4]!, b[i + 5]!, b[i + 6]!].map((n) => n.toString(16).padStart(2, '0')).join('')
+    }
+  }
+  return null
+}
