@@ -6,13 +6,13 @@ import type { Content, ToolRegistrar } from './tools'
 
 const text = (v: unknown): Content => [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }]
 
-const deviceId = z.string().describe('Device id from list_devices, e.g. android:Pixel_9')
+const deviceId = z.string().describe('Device id from list_devices, e.g. android:Pixel_9 or ios:<udid>')
 const x = z.number().describe('X in device units, the same pixels as in device_screenshot and get_device_ui')
 const y = z.number()
 
-/** Real Android Emulators and connected phones (viewports only imitate them in Chromium). */
+/** Real Android Emulators, iOS Simulators and connected phones (viewports only imitate them in Chromium). */
 export function registerDeviceTools(tool: ToolRegistrar, devices: DeviceManager): void {
-  tool('list_devices', 'List the Android Emulators and connected phones this computer can open, and which are open as panes. Use these for native apps or real mobile browsers; viewports only emulate devices in Chromium.', {}, async () => {
+  tool('list_devices', 'List the Android Emulators, iOS Simulators and connected Android phones this computer can open, and which are open as panes. Use these for native apps or real mobile browsers; viewports only emulate devices in Chromium.', {}, async () => {
     const { targets, problems } = await devices.targets()
     return text({ devices: targets.map((t) => ({ ...t, ...devices.list().find((d) => d.id === t.id) })), problems })
   })
@@ -64,12 +64,12 @@ export function registerDeviceTools(tool: ToolRegistrar, devices: DeviceManager)
     return text('swiped')
   })
 
-  tool('device_type', 'Type into the focused field on the device (tap the field first). Accented text works on emulators; connected phones take unaccented text only.', { device_id: deviceId, text: z.string() }, async (a) => {
+  tool('device_type', 'Type into the focused field on the device (tap the field first). Accented text works on emulators and simulators; connected phones take unaccented text only. iOS may turn straight quotes into curly ones.', { device_id: deviceId, text: z.string() }, async (a) => {
     await devices.withDevice(a.device_id, (d) => d.type(a.text))
     return text('typed')
   })
 
-  tool('device_press', 'Press a device button or key.', { device_id: deviceId, key: z.enum(DEVICE_KEYS) }, async (a) => {
+  tool('device_press', 'Press a device button or key, or rotate it. iOS has no back or recents button.', { device_id: deviceId, key: z.enum(DEVICE_KEYS) }, async (a) => {
     await devices.withDevice(a.device_id, (d) => d.press(a.key))
     return text(`pressed ${a.key}`)
   })

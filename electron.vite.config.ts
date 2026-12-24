@@ -8,6 +8,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
+          // Child process that drives an iOS Simulator (src/main/devices/IosDriver.ts).
+          'ios-helper': resolve(__dirname, 'src/main/devices/ios-helper.ts'),
           // Stand-alone stdio <-> HTTP bridge for agents that must spawn a process
           // while the desktop app is already running (see docs/ARCHITECTURE.md §5).
           'stdio-bridge': resolve(__dirname, 'src/bridge/stdio-bridge.ts')

@@ -6,6 +6,8 @@ export class DeviceScreen {
   private codec = ''
   private waitingForKey = true
   private n = 0
+  private stills = 0
+  private drawnStill = 0
   private closed = false
 
   constructor(
@@ -21,26 +23,23 @@ export class DeviceScreen {
       if (rotation === 0) {
         this.resize(width, height)
         this.canvas.getContext('2d')!.putImageData(image, 0, 0)
+        this.onFirstFrame()
       } else {
-        const upright = new OffscreenCanvas(width, height)
-        upright.getContext('2d')!.putImageData(image, 0, 0)
-        if (rotation % 2) this.resize(height, width)
-        else this.resize(width, height)
-        const ctx = this.canvas.getContext('2d')!
-        ctx.save()
-        ctx.translate(this.canvas.width / 2, this.canvas.height / 2)
-        ctx.rotate((-rotation * Math.PI) / 2)
-        ctx.drawImage(upright, -width / 2, -height / 2)
-        ctx.restore()
+        const panel = new OffscreenCanvas(width, height)
+        panel.getContext('2d')!.putImageData(image, 0, 0)
+        this.draw(panel, width, height, rotation)
       }
-      this.onFirstFrame()
       return
     }
     if (frame.codec === 'image') {
       const n = this.n
+      const still = ++this.stills
       void createImageBitmap(new Blob([frame.data as Uint8Array<ArrayBuffer>])).then((b) => {
-        // Video that arrived while this was decoding is newer.
-        if (n === this.n) this.draw(b, b.width, b.height)
+        // Video, or a later still, that arrived while this was decoding is newer.
+        if (n === this.n && still > this.drawnStill) {
+          this.drawnStill = still
+          this.draw(b, b.width, b.height, frame.rotation)
+        }
         b.close()
       })
       return
@@ -68,10 +67,16 @@ export class DeviceScreen {
     this.decoder.configure({ codec, optimizeForLatency: true })
   }
 
-  private draw(src: CanvasImageSource, width: number, height: number): void {
+  private draw(src: CanvasImageSource, width: number, height: number, rotation = 0): void {
     if (this.closed) return
-    this.resize(width, height)
-    this.canvas.getContext('2d')!.drawImage(src, 0, 0)
+    if (rotation % 2) this.resize(height, width)
+    else this.resize(width, height)
+    const ctx = this.canvas.getContext('2d')!
+    ctx.save()
+    ctx.translate(this.canvas.width / 2, this.canvas.height / 2)
+    ctx.rotate((-rotation * Math.PI) / 2)
+    ctx.drawImage(src, -width / 2, -height / 2)
+    ctx.restore()
     this.onFirstFrame()
   }
 

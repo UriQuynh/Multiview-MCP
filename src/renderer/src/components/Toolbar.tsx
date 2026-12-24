@@ -29,7 +29,7 @@ export function Toolbar(p: Props) {
       <button className="primary" onClick={p.onAdd}>
         + Viewport
       </button>
-      <button onClick={p.onAddDevice} title="Open a real Android Emulator or connected phone">
+      <button onClick={p.onAddDevice} title="Open a real Android Emulator, iOS Simulator or connected phone">
         + Device
       </button>
       <span className="muted">{p.count} open</span>
