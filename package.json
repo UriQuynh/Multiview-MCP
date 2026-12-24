@@ -9,8 +9,44 @@
   },
   "license": "UNLICENSED",
   "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test:unit": "rolldown test/unit/devices.test.ts --platform node --format cjs -d out/test && node --test out/test/devices.test.js",
+    "dist:mac": "electron-vite build && electron-builder --mac dir --arm64",
+    "mcp:stdio": "electron . --mcp-stdio",
+    "mcp:bridge": "node out/main/stdio-bridge.js"
+  },
+  "build": {
+    "appId": "vn.solviq.multiview",
+    "productName": "Multiview MCP",
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "mac": {
+      "target": "dir",
+      "category": "public.app-category.developer-tools",
+      "identity": null
+    }
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "6.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.5"
   }
 }

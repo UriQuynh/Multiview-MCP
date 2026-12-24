@@ -36,6 +36,11 @@ or `%APPDATA%\multiview-mcp`).
 * **Sync**: mark panes with ⇄, turn Sync on, and scrolls/clicks/navigation in the focused
   pane are replayed on the others.
 * ☾ freezes a pane to save CPU, ⚙ opens its DevTools, ✕ closes it (shift-click also wipes its login).
+* **+ Device**: open a real Android Emulator or a phone connected over USB as a pane. Click and
+  drag to touch, scroll with the wheel, type with the keyboard (accents work on emulators), open a
+  URL or deep link from the bar (`localhost` reaches this computer's dev server) and install an
+  `.apk` with ⇩. No emulator window opens. Closing the pane shuts the emulator down only if
+  Multiview started it. Needs the Android SDK (Android Studio) and at least one virtual device.
 * The side panel edits timezone, locale, proxy, CPU throttle and extra headers, and shows
   every MCP tool call.
 
@@ -58,9 +63,8 @@ or let the agent start the app itself: `"command": "/path/to/electron-or-package
 ## Environment overrides
 
 `MULTIVIEW_USER_DATA`, `MULTIVIEW_MCP_PORT`, `MULTIVIEW_MCP_HOST`, `MULTIVIEW_MCP_TOKEN`,
-`MULTIVIEW_DEBUG=1` (verbose queue/navigation logs on stderr). `--mcp-port=<n>` also works.
+`MULTIVIEW_HIDDEN=1` (no window or Dock icon, for automated tests), `MULTIVIEW_DEBUG=1` (verbose queue/navigation logs on stderr). `--mcp-port=<n>` also works.
 
 ## Packaging
 
-Not included yet. `electron-builder` or Electron Forge can package `out/`; keep
-`@modelcontextprotocol/sdk` and `zod` as runtime dependencies.
+`npm run dist:mac` builds an unsigned `dist/mac-arm64/Multiview MCP.app`.

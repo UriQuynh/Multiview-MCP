@@ -1,4 +1,4 @@
-import type { CellRect, DeviceProfile, McpActivity, McpStatus, ProxyConfig, ViewportSettings, ViewportSummary } from '../shared/types'
+import type { CellRect, DeviceFrame, DeviceKey, DeviceProfile, DeviceSummary, DeviceTargets, McpActivity, McpStatus, ProxyConfig, TouchPhase, ViewportSettings, ViewportSummary } from '../shared/types'
 
 export interface CreateViewportRequest {
   name?: string
@@ -28,6 +28,21 @@ export interface ShellApi {
   mcpStatus(): Promise<McpStatus>
   rotateToken(): Promise<McpStatus>
   copyToken(): Promise<void>
+  deviceTargets(): Promise<DeviceTargets>
+  listDevices(): Promise<DeviceSummary[]>
+  openDevice(id: string): Promise<DeviceSummary>
+  closeDevice(id: string): Promise<{ shutDown: boolean }>
+  /** Turn a device's picture on while its pane is on screen. */
+  deviceStream(id: string, on: boolean): Promise<void>
+  /** x / y are fractions (0..1) of the device screen. */
+  deviceTouch(id: string, phase: TouchPhase, x: number, y: number): Promise<void>
+  deviceType(id: string, text: string): Promise<void>
+  devicePress(id: string, key: DeviceKey): Promise<void>
+  deviceOpenUrl(id: string, url: string): Promise<void>
+  /** Asks for an .apk / .app; resolves with its file name, or null if cancelled. */
+  deviceInstall(id: string): Promise<string | null>
+  onDevicesChanged(cb: (list: DeviceSummary[]) => void): () => void
+  onDeviceFrame(cb: (id: string, frame: DeviceFrame) => void): () => void
   onViewportsChanged(cb: (list: ViewportSummary[]) => void): () => void
   onMcpActivity(cb: (a: McpActivity) => void): () => void
 }

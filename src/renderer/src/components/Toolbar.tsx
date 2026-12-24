@@ -14,6 +14,7 @@ interface Props {
   onMirroring: (on: boolean) => void
   broadcastCount: number
   onAdd: () => void
+  onAddDevice: () => void
   onCopyToken: () => void
   onRotateToken: () => void
   panelOpen: boolean
@@ -27,6 +28,9 @@ export function Toolbar(p: Props) {
       <div className="brand">Multiview</div>
       <button className="primary" onClick={p.onAdd}>
         + Viewport
+      </button>
+      <button onClick={p.onAddDevice} title="Open a real Android Emulator or connected phone">
+        + Device
       </button>
       <span className="muted">{p.count} open</span>
 

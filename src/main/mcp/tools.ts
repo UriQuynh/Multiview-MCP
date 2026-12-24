@@ -2,6 +2,8 @@ import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import type { ViewportManager } from '../viewports/ViewportManager'
+import type { DeviceManager } from '../devices/DeviceManager'
+import { registerDeviceTools } from './deviceTools'
 import type { Viewport } from '../viewports/Viewport'
 import type { ParallelFlowRunner, FlowLane } from '../viewports/ParallelFlowRunner'
 import * as auto from '../viewports/automation'
@@ -12,6 +14,7 @@ import type { McpActivity } from '../../shared/types'
 
 export interface ToolContext {
   manager: ViewportManager
+  devices: DeviceManager
   flows: ParallelFlowRunner
   credentials: CredentialStore
   config: AppConfig
@@ -19,7 +22,8 @@ export interface ToolContext {
   onActivity: (a: McpActivity) => void
 }
 
-type Content = CallToolResult['content']
+export type Content = CallToolResult['content']
+export type ToolRegistrar = <S extends z.ZodRawShape>(name: string, description: string, shape: S, handler: (args: z.objectOutputType<S, z.ZodTypeAny>) => Promise<Content>) => void
 
 const text = (value: unknown): Content => [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
 
@@ -96,10 +100,10 @@ function deviceOverride(a: { width?: number; height?: number; device_scale_facto
 export function registerTools(server: McpServer, ctx: ToolContext): void {
   const { manager } = ctx
 
-  const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, handler: (args: z.objectOutputType<S, z.ZodTypeAny>) => Promise<Content>) => {
-    server.registerTool(name, { description, inputSchema: shape }, (async (args: z.objectOutputType<S, z.ZodTypeAny>) => {
+  const tool: ToolRegistrar = (name, description, shape, handler) => {
+    server.registerTool(name, { description, inputSchema: shape }, (async (args: Parameters<typeof handler>[0]) => {
       const t0 = Date.now()
-      const vid = (args as { viewport_id?: string }).viewport_id
+      const vid = (args as { viewport_id?: string }).viewport_id ?? (args as { device_id?: string }).device_id
       try {
         const content = await handler(args)
         ctx.onActivity({ at: t0, tool: name, viewportId: vid, ok: true, ms: Date.now() - t0 })
@@ -472,6 +476,8 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       return text({ dropped: vp.network.droppedCount, entries: items })
     }
   )
+
+  registerDeviceTools(tool, ctx.devices)
 
   // ------------------------------------------------------------ parallel flows
 

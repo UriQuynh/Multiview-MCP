@@ -97,6 +97,58 @@ export type BroadcastEvent =
   | { kind: 'click'; selector: string; xRatio: number; yRatio: number }
   | { kind: 'navigate'; url: string }
 
+// ---------------------------------------------------------------- devices (emulators, simulators)
+
+export type DevicePlatform = 'android' | 'ios'
+
+/** A device this computer can open: an AVD, a connected Android device or an iOS Simulator. */
+export interface DeviceTarget {
+  /** Stable id, also the pane id: "android:<avd>", "android-usb:<serial>" or "ios:<udid>". */
+  id: string
+  platform: DevicePlatform
+  name: string
+  /** e.g. "Android 16" or "iOS 26.5". */
+  os: string
+  /** Real hardware rather than an emulator / simulator. */
+  physical: boolean
+  running: boolean
+  open: boolean
+}
+
+export interface DeviceTargets {
+  targets: DeviceTarget[]
+  /** Why a platform has nothing to offer, e.g. "Xcode is not installed". */
+  problems: string[]
+}
+
+export type DeviceStatus = 'booting' | 'ready' | 'error'
+
+export interface DeviceSummary {
+  id: string
+  platform: DevicePlatform
+  name: string
+  os: string
+  physical: boolean
+  status: DeviceStatus
+  error?: string
+  /** Started by this app, so closing the pane shuts it down. */
+  bootedByUs: boolean
+  /** Screen size in dp / points, once known. */
+  screen?: { width: number; height: number }
+}
+
+export type DeviceFrame =
+  | { codec: 'h264'; key: boolean; data: Uint8Array }
+  /** An encoded still (PNG or JPEG). */
+  | { codec: 'image'; data: Uint8Array }
+  /** Raw picture of the unrotated panel; turn it `rotation` quarter turns counterclockwise to view it. */
+  | { codec: 'rgba'; width: number; height: number; rotation: number; data: Uint8Array }
+
+export type TouchPhase = 'down' | 'move' | 'up'
+
+export const DEVICE_KEYS = ['home', 'back', 'recents', 'enter', 'backspace', 'tab', 'escape', 'up', 'down', 'left', 'right', 'power', 'volume_up', 'volume_down'] as const
+export type DeviceKey = (typeof DEVICE_KEYS)[number]
+
 /** IPC channel names, shared to avoid typos between processes. */
 export const IPC = {
   listViewports: 'vp:list',
@@ -116,7 +168,19 @@ export const IPC = {
   mcpStatus: 'mcp:status',
   mcpRotateToken: 'mcp:rotate-token',
   mcpCopyToken: 'mcp:copy-token',
+  deviceTargets: 'dev:targets',
+  listDevices: 'dev:list',
+  openDevice: 'dev:open',
+  closeDevice: 'dev:close',
+  deviceStream: 'dev:stream',
+  deviceTouch: 'dev:touch',
+  deviceType: 'dev:type',
+  devicePress: 'dev:press',
+  deviceOpenUrl: 'dev:open-url',
+  deviceInstall: 'dev:install',
   // main -> shell
+  devicesChanged: 'dev:changed',
+  deviceFrame: 'dev:frame',
   viewportsChanged: 'vp:changed',
   mcpActivity: 'mcp:activity',
   // viewport preload -> main

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CellRect, DeviceProfile, ViewportSummary } from '../../../shared/types'
+import type { CellRect, DeviceProfile, DeviceSummary, ViewportSummary } from '../../../shared/types'
+import { DeviceCell } from './DeviceCell'
 import type { LayoutMode } from './Toolbar'
 
 const api = window.shellApi
@@ -11,6 +12,8 @@ export interface Span {
 
 interface Props {
   viewports: ViewportSummary[]
+  /** Emulators and phones, shown after the viewports. */
+  devices: DeviceSummary[]
   presets: DeviceProfile[]
   layout: LayoutMode
   columns: number
@@ -97,7 +100,7 @@ export function ViewportGrid(p: Props) {
     })
   }, [p.suspended])
 
-  useLayoutEffect(sync, [sync, p.viewports, p.layout, p.columns, p.zoom, p.focusedId, p.maximizedId, p.spans])
+  useLayoutEffect(sync, [sync, p.viewports, p.devices, p.layout, p.columns, p.zoom, p.focusedId, p.maximizedId, p.spans])
 
   useEffect(() => {
     const ro = new ResizeObserver(sync)
@@ -108,15 +111,15 @@ export function ViewportGrid(p: Props) {
       ro.disconnect()
       window.removeEventListener('resize', sync)
     }
-  }, [sync, p.viewports, p.layout, p.maximizedId])
+  }, [sync, p.viewports, p.devices, p.layout, p.maximizedId])
 
-  const n = p.viewports.length
+  const n = p.viewports.length + p.devices.length
   const cols = p.layout === 'grid' ? p.columns || Math.min(5, Math.max(1, Math.ceil(Math.sqrt(n * 1.6)))) : 1
   const spanOf = (id: string): Span => {
     const s = p.layout === 'grid' && !p.maximizedId ? p.spans[id] : undefined
     return { cols: Math.min(cols, s?.cols ?? 1), rows: s?.rows ?? 1 }
   }
-  const area = p.viewports.reduce((sum, v) => sum + spanOf(v.id).cols * spanOf(v.id).rows, 0)
+  const area = p.viewports.reduce((sum, v) => sum + spanOf(v.id).cols * spanOf(v.id).rows, p.devices.length)
   const rows = Math.max(1, Math.ceil(area / cols), ...p.viewports.map((v) => spanOf(v.id).rows))
 
   // Resize a pane by dragging the grip in its header: the pane snaps to whole grid cells
@@ -165,8 +168,11 @@ export function ViewportGrid(p: Props) {
   }
 
   const maximized = p.maximizedId ? p.viewports.find((v) => v.id === p.maximizedId) : undefined
-  const visibleList = maximized ? [maximized] : p.layout === 'tabs' ? p.viewports.filter((v) => v.id === p.focusedId) : p.viewports
-  const style: React.CSSProperties = maximized
+  const maximizedDevice = p.maximizedId ? p.devices.find((d) => d.id === p.maximizedId) : undefined
+  const alone = !!maximized || !!maximizedDevice
+  const visibleDevices = maximized ? [] : maximizedDevice ? [maximizedDevice] : p.layout === 'tabs' ? p.devices.filter((d) => d.id === p.focusedId) : p.devices
+  const visibleList = maximizedDevice ? [] : maximized ? [maximized] : p.layout === 'tabs' ? p.viewports.filter((v) => v.id === p.focusedId) : p.viewports
+  const style: React.CSSProperties = alone
     ? { gridTemplateColumns: '1fr', gridTemplateRows: '1fr', height: '100%' }
     : p.layout === 'grid'
       ? {
@@ -186,6 +192,11 @@ export function ViewportGrid(p: Props) {
           {p.viewports.map((v) => (
             <button key={v.id} className={v.id === p.focusedId ? 'tab active' : 'tab'} onClick={() => p.onFocus(v.id)}>
               {v.settings.name}
+            </button>
+          ))}
+          {p.devices.map((d) => (
+            <button key={d.id} className={d.id === p.focusedId ? 'tab active' : 'tab'} onClick={() => p.onFocus(d.id)}>
+              {d.name}
             </button>
           ))}
         </div>
@@ -249,6 +260,17 @@ export function ViewportGrid(p: Props) {
                   if (el) bodies.current.set(v.id, el)
                   else bodies.current.delete(v.id)
                 }}
+              />
+            ))}
+            {visibleDevices.map((d) => (
+              <DeviceCell
+                key={d.id}
+                device={d}
+                focused={d.id === p.focusedId}
+                big={!!maximizedDevice || (p.layout !== 'grid' && d.id === p.focusedId)}
+                maximized={!!maximizedDevice}
+                onFocus={() => p.onFocus(d.id)}
+                onToggleMaximize={() => p.onToggleMaximize(d.id)}
               />
             ))}
           </div>

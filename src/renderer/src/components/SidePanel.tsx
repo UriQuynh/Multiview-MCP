@@ -20,7 +20,7 @@ export function SidePanel({ viewport, activity, mcp }: Props) {
           <li key={i} className={a.ok ? '' : 'fail'} title={a.error}>
             <span className="time">{new Date(a.at).toLocaleTimeString()}</span>
             <code>{a.tool}</code>
-            <span className="muted small">{a.viewportId ? a.viewportId.slice(0, 8) : ''}</span>
+            <span className="muted small">{a.viewportId?.split(':').pop()!.slice(0, 8)}</span>
             <span className="small">{a.ms} ms</span>
           </li>
         ))}
