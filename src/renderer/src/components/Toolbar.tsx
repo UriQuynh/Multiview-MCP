@@ -1,6 +1,6 @@
 import type { McpStatus } from '../../../shared/types'
 
-export type LayoutMode = 'grid' | 'focus' | 'tabs'
+export type LayoutMode = 'fit' | 'grid' | 'focus' | 'tabs'
 
 interface Props {
   mcp: McpStatus | null
@@ -20,6 +20,13 @@ interface Props {
   panelOpen: boolean
   onTogglePanel: () => void
   count: number
+  arrange: React.ReactNode
+  /** Empty space can be cut off by shrinking the window. */
+  canFitWindow: boolean
+  /** Some pane has a size the user chose. */
+  customSizes: boolean
+  onResetSizes: () => void
+  onFitWindow: () => void
 }
 
 export function Toolbar(p: Props) {
@@ -38,11 +45,23 @@ export function Toolbar(p: Props) {
       <label>
         Layout
         <select value={p.layout} onChange={(e) => p.onLayout(e.target.value as LayoutMode)}>
+          <option value="fit">Auto-fit</option>
           <option value="grid">Grid</option>
           <option value="focus">Focus + strip</option>
           <option value="tabs">Tabs</option>
         </select>
       </label>
+      {p.count > 0 && p.arrange}
+      {p.layout === 'fit' && p.customSizes && (
+        <button onClick={p.onResetSizes} title="Give every pane its automatic size again">
+          Reset sizes
+        </button>
+      )}
+      {p.canFitWindow && (
+        <button onClick={p.onFitWindow} title="Shrink the app window so it wraps the panes without empty space">
+          Fit window
+        </button>
+      )}
       {p.layout === 'grid' && (
         <>
           <label>

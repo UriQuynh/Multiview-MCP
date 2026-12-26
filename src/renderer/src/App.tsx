@@ -1,13 +1,36 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DeviceProfile, DeviceSummary, McpActivity, McpStatus, ViewportSummary } from '../../shared/types'
 import '../../preload/shell.d'
 import { Toolbar, type LayoutMode } from './components/Toolbar'
-import { ViewportGrid, type Span } from './components/ViewportGrid'
+import type { Arrangement } from './fitLayout'
+import { ArrangeMenu } from './components/ArrangeMenu'
+import { ViewportGrid, type Pane, type Span } from './components/ViewportGrid'
 import { AddViewportDialog } from './components/AddViewportDialog'
 import { AddDeviceDialog } from './components/AddDeviceDialog'
 import { SidePanel } from './components/SidePanel'
 
 const api = window.shellApi
+
+/** State that survives a restart of the app. */
+function useStored<T>(key: string, initial: T): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      return (JSON.parse(localStorage.getItem(key) ?? 'null') as T | null) ?? initial
+    } catch {
+      return initial
+    }
+  })
+  useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value])
+  return [value, setValue]
+}
+
+/** Copy of `map` with one entry set, or removed when the value is null. */
+function withEntry<T>(map: Record<string, T>, id: string, value: T | null): Record<string, T> {
+  const next = { ...map }
+  if (value === null) delete next[id]
+  else next[id] = value
+  return next
+}
 
 export function App() {
   const [viewports, setViewports] = useState<ViewportSummary[]>([])
@@ -15,7 +38,7 @@ export function App() {
   const [presets, setPresets] = useState<DeviceProfile[]>([])
   const [mcp, setMcp] = useState<McpStatus | null>(null)
   const [activity, setActivity] = useState<McpActivity[]>([])
-  const [layout, setLayout] = useState<LayoutMode>('grid')
+  const [layout, setLayout] = useStored<LayoutMode>('multiview.layout', 'fit')
   const [columns, setColumns] = useState(0) // 0 = auto
   const [zoom, setZoom] = useState(0) // 0 = fit to canvas, else cell height in px
   const [focusedId, setFocusedId] = useState<string | null>(null)
@@ -40,24 +63,21 @@ export function App() {
     }
   }, [dragging])
   // Per-pane grid span, kept across restarts (panes keep their ids when persistent).
-  const [spans, setSpans] = useState<Record<string, Span>>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('multiview.spans') ?? '{}') as Record<string, Span>
-    } catch {
-      return {}
-    }
-  })
-  const setSpan = useCallback((id: string, span: Span | null) => {
-    setSpans((prev) => {
-      const cur = prev[id]
-      if (span ? cur && cur.cols === span.cols && cur.rows === span.rows : !cur) return prev
-      const next = { ...prev }
-      if (span) next[id] = span
-      else delete next[id]
-      localStorage.setItem('multiview.spans', JSON.stringify(next))
-      return next
-    })
-  }, [])
+  const [spans, setSpans] = useStored<Record<string, Span>>('multiview.spans', {})
+  const setSpan = useCallback(
+    (id: string, span: Span | null) =>
+      setSpans((prev) => {
+        const cur = prev[id]
+        return (span ? cur && cur.cols === span.cols && cur.rows === span.rows : !cur) ? prev : withEntry(prev, id, span)
+      }),
+    [setSpans]
+  )
+  /** Auto-fit: pane sizes chosen by the user. */
+  const [scales, setScales] = useStored<Record<string, number>>('multiview.scales', {})
+  const [arrangement, setArrangement] = useStored<Arrangement>('multiview.arrangement', 'auto')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [order, setOrder] = useStored<string[]>('multiview.order', [])
+  const fitWindow = useRef<(() => Promise<void>) | null>(null)
 
   useEffect(() => {
     void api.listViewports().then(setViewports)
@@ -105,6 +125,17 @@ export function App() {
     void api.setBroadcast(broadcastIds, on)
   }
 
+  // Viewports and devices share one order. Panes that were never moved come last.
+  const panes = useMemo<Pane[]>(() => {
+    const at = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length)
+    return [...viewports.map((vp) => ({ id: vp.id, vp })), ...devices.map((device) => ({ id: device.id, device }))].sort((a, b) => at(a.id) - at(b.id))
+  }, [viewports, devices, order])
+  const reorder = (ids: string[]) => {
+    setOrder(ids)
+    void api.reorder(ids)
+  }
+
+  const focusedPane = panes.find((x) => x.id === focusedId)
   const focused = viewports.find((v) => v.id === focusedId) ?? null
 
   return (
@@ -126,12 +157,29 @@ export function App() {
         onRotateToken={() => void api.rotateToken().then(setMcp)}
         panelOpen={panelOpen}
         onTogglePanel={() => setPanelOpen((p) => !p)}
-        count={viewports.length + devices.length}
+        count={panes.length}
+        arrange={
+          <ArrangeMenu
+            value={layout === 'fit' ? arrangement : null}
+            focused={focusedPane ? { id: focusedPane.id, name: focusedPane.vp?.settings.name ?? focusedPane.device!.name } : null}
+            maximized={!!maximizedId}
+            onArrange={(a) => {
+              setLayout('fit')
+              setMaximizedId(null)
+              setArrangement(a)
+            }}
+            onMaximize={() => setMaximizedId((cur) => (cur ? null : focusedId))}
+            onOpenChange={setMenuOpen}
+          />
+        }
+        canFitWindow={panes.length > 0 && (!!maximizedId || layout === 'tabs' || (layout === 'fit' && arrangement === 'auto'))}
+        customSizes={panes.some((x) => scales[x.id])}
+        onResetSizes={() => setScales({})}
+        onFitWindow={() => void fitWindow.current?.()}
       />
       <div className="body">
         <ViewportGrid
-          viewports={viewports}
-          devices={devices}
+          panes={panes}
           presets={presets}
           layout={layout}
           columns={columns}
@@ -145,10 +193,15 @@ export function App() {
             setMaximizedId((cur) => (cur === id ? null : id))
           }}
           // Native views are drawn above HTML: hide them while any HTML overlay is open.
-          suspended={dialogOpen || deviceDialogOpen || dragging}
+          suspended={menuOpen || dialogOpen || deviceDialogOpen || dragging}
           onDragging={setDragging}
           spans={spans}
           onSpan={setSpan}
+          arrangement={arrangement}
+          scales={scales}
+          onScale={(id, scale) => setScales((prev) => withEntry(prev, id, scale))}
+          onReorder={reorder}
+          fitWindow={fitWindow}
           onAdd={() => setDialogOpen(true)}
         />
         {panelOpen && <SidePanel viewport={focused} activity={activity} mcp={mcp} />}

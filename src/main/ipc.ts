@@ -1,5 +1,5 @@
-import { clipboard, dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { IPC, type CellRect, type DeviceKey, type McpActivity, type TouchPhase, type ViewportSettings } from '../shared/types'
+import { clipboard, dialog, ipcMain, screen, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { IPC, type CellRect, type DeviceKey, type DisplayInfo, type McpActivity, type TouchPhase, type ViewportSettings, type WindowAction } from '../shared/types'
 import type { ViewportManager, CreateViewportInput } from './viewports/ViewportManager'
 import type { DeviceManager } from './devices/DeviceManager'
 import type { McpHost } from './mcp/McpHost'
@@ -41,6 +41,9 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, d
   )
   ipcMain.handle(IPC.history, guard((id: string, action: 'back' | 'forward' | 'reload') => manager.withViewport(id, (vp) => vp.navigate({ action }, 'none', 30_000))))
   ipcMain.handle(IPC.setLayout, guard((rects: CellRect[]) => manager.layout(rects)))
+  ipcMain.handle(IPC.resizeWindow, guard((dw: number, dh: number) => resizeWindow(win, dw, dh)))
+  ipcMain.handle(IPC.windowAction, guard((action: WindowAction) => windowAction(win, action)))
+  ipcMain.handle(IPC.listDisplays, guard(() => listDisplays(win)))
   ipcMain.handle(IPC.setFocus, guard((id: string) => manager.focus(id)))
   ipcMain.handle(IPC.reorder, guard((ids: string[]) => manager.reorder(ids)))
   ipcMain.handle(IPC.setBroadcast, guard((ids: string[], mirroring: boolean) => manager.setBroadcast(ids, mirroring)))
@@ -98,6 +101,47 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, d
   return (a: McpActivity) => {
     if (!win.isDestroyed()) win.webContents.send(IPC.mcpActivity, a)
   }
+}
+
+const leaveFullScreen = (win: BrowserWindow) =>
+  new Promise<void>((resolve) => {
+    if (!win.isFullScreen()) return resolve()
+    win.once('leave-full-screen', () => resolve())
+    win.setFullScreen(false)
+  })
+
+function listDisplays(win: BrowserWindow): DisplayInfo[] {
+  const current = screen.getDisplayMatching(win.getBounds()).id
+  return screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `display ${i + 1}`, current: d.id === current }))
+}
+
+async function windowAction(win: BrowserWindow, action: WindowAction): Promise<void> {
+  if (action === 'fullscreen') return win.setFullScreen(!win.isFullScreen())
+  await leaveFullScreen(win)
+  if (action === 'fill') return win.setBounds(screen.getDisplayMatching(win.getBounds()).workArea)
+  const target = screen.getAllDisplays().find((d) => d.id === action.display)
+  if (!target) throw new Error('That display is no longer connected')
+  // Same size, in the middle of the other display.
+  const area = target.workArea
+  const b = win.getBounds()
+  const width = Math.min(b.width, area.width)
+  const height = Math.min(b.height, area.height)
+  win.setBounds({ x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2), width, height })
+}
+
+async function resizeWindow(win: BrowserWindow, dw: number, dh: number): Promise<void> {
+  if (!Number.isFinite(dw) || !Number.isFinite(dh)) return
+  // The sizes were measured in full screen: the caller measures again after this.
+  if (win.isFullScreen()) return leaveFullScreen(win)
+  const b = win.getBounds()
+  const area = screen.getDisplayMatching(b).workArea
+  const [minWidth = 0, minHeight = 0] = win.getMinimumSize()
+  const width = Math.round(Math.min(area.width, Math.max(minWidth, b.width + dw)))
+  const height = Math.round(Math.min(area.height, Math.max(minHeight, b.height + dh)))
+  // Keep the top left corner, unless the window would then leave the screen.
+  const x = Math.max(area.x, Math.min(b.x, area.x + area.width - width))
+  const y = Math.max(area.y, Math.min(b.y, area.y + area.height - height))
+  win.setBounds({ x, y, width, height })
 }
 
 const preview = (t: string) => `${t.slice(0, 4)}…${t.slice(-4)}`

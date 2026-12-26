@@ -9,10 +9,12 @@ export class DeviceScreen {
   private stills = 0
   private drawnStill = 0
   private closed = false
+  private sized = false
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly onFirstFrame: () => void
+    private readonly onFirstFrame: () => void,
+    private readonly onSize: (width: number, height: number) => void
   ) {}
 
   push(frame: DeviceFrame): void {
@@ -81,9 +83,11 @@ export class DeviceScreen {
   }
 
   private resize(width: number, height: number): void {
-    if (this.canvas.width === width && this.canvas.height === height) return
+    if (this.sized && this.canvas.width === width && this.canvas.height === height) return
+    this.sized = true
     this.canvas.width = width
     this.canvas.height = height
+    this.onSize(width, height)
   }
 
   close(): void {

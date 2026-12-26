@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DeviceKey, DeviceSummary, TouchPhase } from '../../../shared/types'
 import { DeviceScreen } from '../deviceScreen'
 import { errorText } from '../errorText'
+import { cellClass, cellProps, headProps, type PaneFrame } from './ViewportGrid'
 
 const api = window.shellApi
 
@@ -18,15 +19,14 @@ const KEYS: Record<string, DeviceKey> = {
 
 interface Props {
   device: DeviceSummary
-  focused: boolean
-  big: boolean
-  maximized: boolean
-  onFocus: () => void
-  onToggleMaximize: () => void
+  frame: PaneFrame
+  /** The size of the picture is known, or changed because the device was turned. */
+  onPicture: (id: string, width: number, height: number) => void
 }
 
 /** A real emulator / simulator / phone: its live picture, with mouse and keyboard sent back to it. */
-export function DeviceCell({ device, focused, big, maximized, onFocus, onToggleMaximize }: Props) {
+export function DeviceCell({ device, frame, onPicture }: Props) {
+  const { maximized, onToggleMaximize } = frame
   const canvas = useRef<HTMLCanvasElement>(null)
   const [live, setLive] = useState(false)
   const [url, setUrl] = useState('')
@@ -38,7 +38,7 @@ export function DeviceCell({ device, focused, big, maximized, onFocus, onToggleM
   // The picture runs only while this pane is mounted, i.e. on screen.
   useEffect(() => {
     if (status !== 'ready' || !canvas.current) return
-    const screen = new DeviceScreen(canvas.current, () => setLive(true))
+    const screen = new DeviceScreen(canvas.current, () => setLive(true), (w, h) => onPicture(id, w, h))
     const off = api.onDeviceFrame((from, frame) => from === id && screen.push(frame))
     void api.deviceStream(id, true)
     return () => {
@@ -47,7 +47,7 @@ export function DeviceCell({ device, focused, big, maximized, onFocus, onToggleM
       setLive(false)
       void api.deviceStream(id, false)
     }
-  }, [id, status])
+  }, [id, status, onPicture])
 
   // ---- finger
   const down = useRef(false)
@@ -99,8 +99,8 @@ export function DeviceCell({ device, focused, big, maximized, onFocus, onToggleM
   }
 
   return (
-    <section className={`cell device ${focused ? 'focused' : ''} ${big ? 'big' : ''}`} onMouseDown={onFocus}>
-      <div className="cell-head" title="Double-click to enlarge / restore" onDoubleClick={(e) => !(e.target as HTMLElement).closest('button') && onToggleMaximize()}>
+    <section className={`${cellClass(frame)} device`} {...cellProps(id, frame)}>
+      <div {...headProps(id, frame)}>
         <span className={`dot ${status === 'booting' ? 'loading' : status === 'error' ? 'crashed' : 'ready'}`} title={status} />
         <strong title={id}>{device.name}</strong>
         <span className="tag">{device.platform === 'ios' ? device.os : device.physical ? `${device.os} · USB` : 'Android Emulator'}</span>
@@ -145,6 +145,7 @@ export function DeviceCell({ device, focused, big, maximized, onFocus, onToggleM
           </button>
         )}
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Open a URL or deep link on the device" spellCheck={false} />
+        {frame.zoom}
       </form>
       {note && (
         <button className="device-note" title="Dismiss" onClick={() => setNote(null)}>

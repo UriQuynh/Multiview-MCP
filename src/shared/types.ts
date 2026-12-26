@@ -83,6 +83,15 @@ export interface CellRect {
   visible: boolean
 }
 
+export interface DisplayInfo {
+  id: number
+  label: string
+  /** The app window is on this one. */
+  current: boolean
+}
+
+export type WindowAction = 'fullscreen' | 'fill' | { display: number }
+
 export interface McpStatus {
   httpUrl: string | null
   sseUrl: string | null
@@ -157,6 +166,9 @@ export const IPC = {
   navigate: 'vp:navigate',
   history: 'vp:history',
   setLayout: 'vp:layout',
+  resizeWindow: 'win:resize',
+  windowAction: 'win:action',
+  listDisplays: 'win:displays',
   setFocus: 'vp:focus',
   reorder: 'vp:reorder',
   setBroadcast: 'vp:broadcast',
