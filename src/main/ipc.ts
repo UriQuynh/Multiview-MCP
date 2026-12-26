@@ -45,6 +45,13 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, d
   ipcMain.handle(IPC.windowAction, guard((action: WindowAction) => windowAction(win, action)))
   ipcMain.handle(IPC.listDisplays, guard(() => listDisplays(win)))
   ipcMain.handle(IPC.setFocus, guard((id: string) => manager.focus(id)))
+  ipcMain.handle(
+    IPC.pickCameraImage,
+    guard(async () => {
+      const picked = await dialog.showOpenDialog(win, { title: 'Picture for the test camera', properties: ['openFile'], filters: [{ name: 'Picture', extensions: ['png', 'jpg', 'jpeg'] }] })
+      return picked.canceled ? null : (picked.filePaths[0] ?? null)
+    })
+  )
   ipcMain.handle(IPC.reorder, guard((ids: string[]) => manager.reorder(ids)))
   ipcMain.handle(IPC.setBroadcast, guard((ids: string[], mirroring: boolean) => manager.setBroadcast(ids, mirroring)))
   ipcMain.handle(IPC.setSleep, guard((id: string, asleep: boolean) => (asleep ? manager.get(id).sleep() : manager.withViewport(id, async () => undefined))))

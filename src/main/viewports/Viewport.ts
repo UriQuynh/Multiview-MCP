@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, session as electronSession, type Session, type WebContents } from 'electron'
+import { BrowserWindow, systemPreferences, WebContentsView, session as electronSession, type Session, type WebContents } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CellRect, DeviceProfile, ViewportSettings, ViewportStatus, ViewportSummary } from '../../shared/types'
@@ -6,6 +6,7 @@ import { Cdp } from './Cdp'
 import { RingBuffer } from '../util/ringBuffer'
 import { sleep, withTimeout } from '../util/serial'
 import { paths } from '../config'
+import { cameraScript, loadCameraImage } from './testCamera'
 
 export interface ConsoleEntry {
   at: number
@@ -115,8 +116,22 @@ export class Viewport {
   /** Session-level policy. Runs once per partition. */
   private hardenSession(): void {
     const s = this.session
-    s.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)))
-    s.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission))
+    s.setPermissionRequestHandler((_wc, permission, cb, details) => {
+      if (permission === 'geolocation') return cb(!!this.settings.location)
+      if (permission === 'media') {
+        // Only the computer's own camera comes through here; the test camera never leaves the page.
+        const types = 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
+        if (this.settings.camera !== 'computer' || types.length !== 1 || types[0] !== 'video') return cb(false)
+        if (process.platform !== 'darwin') return cb(true)
+        return void systemPreferences.askForMediaAccess('camera').then(cb, () => cb(false))
+      }
+      cb(ALLOWED_PERMISSIONS.has(permission))
+    })
+    s.setPermissionCheckHandler((_wc, permission, _origin, details) => {
+      if (permission === 'geolocation') return !!this.settings.location
+      if (permission === 'media') return details.mediaType === 'video' && (this.settings.camera ?? 'off') !== 'off'
+      return ALLOWED_PERMISSIONS.has(permission)
+    })
 
     // Per-viewport download folder: two accounts downloading "report.pdf" never collide.
     s.on('will-download', (_e, item) => {
@@ -275,6 +290,12 @@ export class Viewport {
     await this.applyNetworkSettings()
     dbg('runtime overrides')
     await this.applyRuntimeOverrides()
+    // A picture that was moved or deleted must not keep the pane from opening.
+    await this.applyCamera().catch((err: Error) => {
+      this.console.push({ at: Date.now(), level: 'warning', source: 'camera', text: err.message })
+      this.settings.cameraImage = null
+      return this.applyCamera()
+    })
     dbg('emulation')
     this.applyEmulation(true)
     dbg('load start url')
@@ -318,6 +339,8 @@ export class Viewport {
       this.cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: d.touch, configuration: d.mobile ? 'mobile' : 'desktop' }),
       this.cdp.send('Emulation.setCPUThrottlingRate', { rate: Math.max(1, this.settings.cpuThrottle ?? 1) })
     ]
+    const at = this.settings.location
+    tasks.push(at ? this.cdp.send('Emulation.setGeolocationOverride', { ...at }) : this.cdp.send('Emulation.clearGeolocationOverride'))
     // Timezone/locale: send only when set. Clearing uses an empty string per CDP spec.
     tasks.push(this.cdp.send('Emulation.setTimezoneOverride', { timezoneId: this.settings.timezone ?? '' }).catch(() => undefined))
     tasks.push(
@@ -328,11 +351,28 @@ export class Viewport {
     await Promise.allSettled(tasks)
   }
 
+  /** Installs (or removes) the test camera, for this page and the next ones. */
+  private cameraScriptId: string | null = null
+  private async applyCamera(): Promise<void> {
+    const { camera, cameraImage } = this.settings
+    const on = camera === 'test' ? { jpeg: cameraImage ? loadCameraImage(cameraImage) : null } : null
+    if (!on && !this.cameraScriptId) return
+    if (this.cameraScriptId) await this.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.cameraScriptId })
+    this.cameraScriptId = null
+    const source = cameraScript(on)
+    if (on) this.cameraScriptId = (await this.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier
+    await this.cdp.send('Runtime.evaluate', { expression: source })
+  }
+
   async update(patch: Partial<ViewportSettings>): Promise<void> {
+    const g = patch.location
+    if (g && !(Math.abs(g.latitude) <= 90 && Math.abs(g.longitude) <= 180 && g.accuracy > 0)) throw new Error('Location must be latitude -90..90, longitude -180..180 and accuracy above 0')
+    if (patch.cameraImage) loadCameraImage(patch.cameraImage) // refuse a bad file before anything changes
     const deviceChanged = patch.device && patch.device !== this.settings.device
     this.settings = { ...this.settings, ...patch }
     if ('proxy' in patch || 'locale' in patch || deviceChanged) await this.applyNetworkSettings()
     await this.applyRuntimeOverrides()
+    if ('camera' in patch || 'cameraImage' in patch) await this.applyCamera()
     if (deviceChanged) {
       this.appliedScale = -1
       if (this.lastRect) this.layout(this.lastRect)

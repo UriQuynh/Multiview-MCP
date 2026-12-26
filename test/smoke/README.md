@@ -15,4 +15,5 @@ Auto-fit layout (sizes, drag, clicks at several zooms), about 5 seconds:
 ```bash
 MULTIVIEW_HIDDEN=1 MULTIVIEW_USER_DATA=/tmp/mv-fit MULTIVIEW_MCP_PORT=7990 npx electron . --remote-debugging-port=9333 --inspect=9334 &
 MULTIVIEW_USER_DATA=/tmp/mv-fit node test/smoke/fit.mjs       # SHOT=out.png also saves a picture
+MULTIVIEW_USER_DATA=/tmp/mv-fit node test/smoke/media.mjs     # test location and test camera
 ```

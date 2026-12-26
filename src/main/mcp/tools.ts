@@ -81,6 +81,16 @@ const proxyShape = z
   })
   .nullable()
 
+const mediaShape = {
+  location: z
+    .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy: z.number().positive().optional().describe('Metres, default 20') })
+    .nullable()
+    .optional()
+    .describe('Test position the page gets from navigator.geolocation. null = refuse location (the default). The site under test may store it as real data'),
+  camera: z.enum(['off', 'test']).optional().describe('test = the page gets a test picture as its camera. off = refuse (the default). Only the user can choose the computer\'s own camera, in the app')
+}
+const geo = (l: { latitude: number; longitude: number; accuracy?: number } | null | undefined) => (l ? { ...l, accuracy: l.accuracy ?? 20 } : l)
+
 function deviceOverride(a: { width?: number; height?: number; device_scale_factor?: number; mobile?: boolean; touch?: boolean; user_agent?: string }) {
   const o: Record<string, unknown> = {}
   if (a.width !== undefined) o.width = a.width
@@ -132,6 +142,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       timezone: z.string().optional().describe('IANA zone, e.g. Asia/Ho_Chi_Minh'),
       locale: z.string().optional().describe('e.g. vi-VN'),
       cpu_throttle: z.number().min(1).max(20).optional(),
+      ...mediaShape,
       credential: z.string().optional().describe('Name of a saved credential (save_credential). The new viewport logs in with it right away; its role and login_url fill in role / start_url when those are omitted.')
     },
     async (a) => {
@@ -147,7 +158,9 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         extraHeaders: a.extra_headers,
         timezone: a.timezone,
         locale: a.locale,
-        cpuThrottle: a.cpu_throttle
+        cpuThrottle: a.cpu_throttle,
+        location: geo(a.location),
+        camera: a.camera
       })
       if (!cred) return text(vp.summary())
       const login = await manager.withViewport(vp.id, (v) => autoLogin(v, { ...cred, loginUrl: a.start_url ?? cred.loginUrl }))
@@ -256,7 +269,7 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
 
   tool(
     'configure_viewport',
-    'Update fingerprint/network settings of a viewport: extra headers, timezone, locale, CPU throttling, name, role.',
+    'Update fingerprint/network settings of a viewport: extra headers, timezone, locale, CPU throttling, name, role, test location and test camera (with a picture, e.g. a QR code or portrait).',
     {
       viewport_id: viewportId,
       name: z.string().optional(),
@@ -264,7 +277,13 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       extra_headers: z.record(z.string()).optional(),
       timezone: z.string().optional(),
       locale: z.string().optional(),
-      cpu_throttle: z.number().min(1).max(20).optional()
+      cpu_throttle: z.number().min(1).max(20).optional(),
+      ...mediaShape,
+      camera_image: z
+        .object({ path: z.string().optional(), name: z.string().optional(), content_base64: z.string().optional() })
+        .nullable()
+        .optional()
+        .describe('PNG / JPEG the test camera shows: a path inside allowed upload roots, or content_base64 + name. null = test pattern')
     },
     async (a) => {
       const patch: Record<string, unknown> = {}
@@ -274,6 +293,12 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       if (a.timezone !== undefined) patch.timezone = a.timezone
       if (a.locale !== undefined) patch.locale = a.locale
       if (a.cpu_throttle !== undefined) patch.cpuThrottle = a.cpu_throttle
+      if (a.location !== undefined) patch.location = geo(a.location)
+      if (a.camera !== undefined) patch.camera = a.camera
+      if (a.camera_image !== undefined) {
+        const f = a.camera_image
+        patch.cameraImage = f ? (await auto.localFiles([{ path: f.path, name: f.name, contentBase64: f.content_base64 }], ctx.config.mcp.uploadRoots, ctx.uploadsDir))[0] : null
+      }
       const vp = await manager.update(a.viewport_id, patch)
       return text(vp.summary())
     }
