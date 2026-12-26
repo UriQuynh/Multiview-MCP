@@ -17,6 +17,7 @@ const api: ShellApi = {
     const scaled = z === 1 ? rects : rects.map((r) => ({ ...r, x: r.x * z, y: r.y * z, width: r.width * z, height: r.height * z }))
     return ipcRenderer.invoke(IPC.setLayout, scaled)
   },
+  resizeWindow: (dw, dh) => ipcRenderer.invoke(IPC.resizeWindow, dw * webFrame.getZoomFactor(), dh * webFrame.getZoomFactor()),
   setFocus: (id) => ipcRenderer.invoke(IPC.setFocus, id),
   reorder: (ids) => ipcRenderer.invoke(IPC.reorder, ids),
   setBroadcast: (ids, mirroring) => ipcRenderer.invoke(IPC.setBroadcast, ids, mirroring),

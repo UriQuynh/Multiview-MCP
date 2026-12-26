@@ -1,4 +1,4 @@
-import { clipboard, dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { clipboard, dialog, ipcMain, screen, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { IPC, type CellRect, type DeviceKey, type McpActivity, type TouchPhase, type ViewportSettings } from '../shared/types'
 import type { ViewportManager, CreateViewportInput } from './viewports/ViewportManager'
 import type { DeviceManager } from './devices/DeviceManager'
@@ -41,6 +41,7 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, d
   )
   ipcMain.handle(IPC.history, guard((id: string, action: 'back' | 'forward' | 'reload') => manager.withViewport(id, (vp) => vp.navigate({ action }, 'none', 30_000))))
   ipcMain.handle(IPC.setLayout, guard((rects: CellRect[]) => manager.layout(rects)))
+  ipcMain.handle(IPC.resizeWindow, guard((dw: number, dh: number) => resizeWindow(win, dw, dh)))
   ipcMain.handle(IPC.setFocus, guard((id: string) => manager.focus(id)))
   ipcMain.handle(IPC.reorder, guard((ids: string[]) => manager.reorder(ids)))
   ipcMain.handle(IPC.setBroadcast, guard((ids: string[], mirroring: boolean) => manager.setBroadcast(ids, mirroring)))
@@ -98,6 +99,27 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, d
   return (a: McpActivity) => {
     if (!win.isDestroyed()) win.webContents.send(IPC.mcpActivity, a)
   }
+}
+
+async function resizeWindow(win: BrowserWindow, dw: number, dh: number): Promise<void> {
+  if (!Number.isFinite(dw) || !Number.isFinite(dh)) return
+  if (win.isFullScreen()) {
+    // The sizes were measured in full screen: the caller measures again after this.
+    await new Promise<void>((resolve) => {
+      win.once('leave-full-screen', () => resolve())
+      win.setFullScreen(false)
+    })
+    return
+  }
+  const b = win.getBounds()
+  const area = screen.getDisplayMatching(b).workArea
+  const [minWidth = 0, minHeight = 0] = win.getMinimumSize()
+  const width = Math.round(Math.min(area.width, Math.max(minWidth, b.width + dw)))
+  const height = Math.round(Math.min(area.height, Math.max(minHeight, b.height + dh)))
+  // Keep the top left corner, unless the window would then leave the screen.
+  const x = Math.max(area.x, Math.min(b.x, area.x + area.width - width))
+  const y = Math.max(area.y, Math.min(b.y, area.y + area.height - height))
+  win.setBounds({ x, y, width, height })
 }
 
 const preview = (t: string) => `${t.slice(0, 4)}…${t.slice(-4)}`

@@ -72,6 +72,7 @@ Status key: ✅ handled in code and checked in the smoke test · ☑️ handled 
 | F1 | Native views paint over HTML dialogs | All panes hide while a dialog is open. | ✅ |
 | F2 | Partially scrolled panes overlap the toolbar | A pane is shown only if its cell is fully inside the canvas. | ☑️ |
 | F3 | Shell zoom (Ctrl +/-) misplaces panes | The preload multiplies rects by the shell zoom factor. | ☑️ |
+| F5 | A pane zoomed larger than the canvas could never be shown (see F2) | Auto-fit caps every size at the canvas. Panes that do not fit together scroll. | ✅ |
 | F4 | Mobile page wider than the device (overflowing content) | Same as real Chrome on Android: the page zooms out, so `innerWidth` can exceed the device width while `documentElement.clientWidth` stays at the device width. Fix the page, or test with `clientWidth`. | ⚠️ expected behaviour |
 
 ## G. File and script safety

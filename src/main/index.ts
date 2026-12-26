@@ -72,8 +72,9 @@ async function main(): Promise<void> {
   win = new BrowserWindow({
     width: 1680,
     height: 1020,
-    minWidth: 960,
-    minHeight: 600,
+    // Narrow enough to wrap a single phone; the toolbar then takes several lines.
+    minWidth: 420,
+    minHeight: 480,
     title: 'Multiview MCP Workspace',
     show: !HIDDEN,
     backgroundColor: '#0f1115',

@@ -18,6 +18,8 @@ export interface ShellApi {
   navigate(id: string, url: string): Promise<void>
   history(id: string, action: 'back' | 'forward' | 'reload'): Promise<void>
   setLayout(rects: CellRect[]): Promise<void>
+  /** Make the app window larger or smaller by this much, within its screen. */
+  resizeWindow(dw: number, dh: number): Promise<void>
   setFocus(id: string): Promise<void>
   /** New pane order (ids); unknown ids are ignored, missing ones keep their place at the end. */
   reorder(ids: string[]): Promise<void>

@@ -31,8 +31,12 @@ or `%APPDATA%\multiview-mcp`).
 * **+ Viewport**: name, role (admin / staff / customer…), device, start URL, optional proxy,
   persistent or in-memory session. Add as many as you need (default limit 16, see config).
 * Change any pane's device from the drop-down in its header; the login stays.
-* **Layout**: Grid (auto or fixed columns, Fit or fixed-size zoom with scrolling),
-  Focus + strip, or Tabs.
+* **Layout**: Auto-fit (default: every pane takes the shape of its device, so there are no empty
+  bars), Grid (auto or fixed columns, Fit or fixed-size zoom with scrolling), Focus + strip, or Tabs.
+* **Arrange and zoom** (Auto-fit): drag a pane's header to move it. Drag its right or bottom edge, or
+  use the % menu next to the URL, to choose its size; the other panes share what is left. Double-click
+  an edge, or pick Auto, to go back. **Fit window** shrinks the app window around the panes.
+  Layout, order and sizes are remembered.
 * **Sync**: mark panes with ⇄, turn Sync on, and scrolls/clicks/navigation in the focused
   pane are replayed on the others.
 * ☾ freezes a pane to save CPU, ⚙ opens its DevTools, ✕ closes it (shift-click also wipes its login).

@@ -14,7 +14,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "test:unit": "rolldown test/unit/devices.test.ts --platform node --format cjs -d out/test && node --test out/test/devices.test.js",
+    "test:unit": "rolldown test/unit/devices.test.ts test/unit/fitLayout.test.ts --platform node --format cjs -d out/test && node --test out/test/devices.test.js out/test/fitLayout.test.js",
     "dist:mac": "electron-vite build && electron-builder --mac dir --arm64",
     "mcp:stdio": "electron . --mcp-stdio",
     "mcp:bridge": "node out/main/stdio-bridge.js"

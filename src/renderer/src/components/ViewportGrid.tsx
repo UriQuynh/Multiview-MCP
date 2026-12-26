@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CellRect, DeviceProfile, DeviceSummary, ViewportSummary } from '../../../shared/types'
+import { CHROME_H, clampScale, fitLayout, GAP, maxScale, type FitPane } from '../fitLayout'
 import { DeviceCell } from './DeviceCell'
 import type { LayoutMode } from './Toolbar'
+import { ZoomSelect } from './ZoomSelect'
 
 const api = window.shellApi
 
@@ -10,10 +12,11 @@ export interface Span {
   rows: number
 }
 
+/** A pane of either kind, in the order the user arranged them. */
+export type Pane = { id: string; vp: ViewportSummary; device?: undefined } | { id: string; device: DeviceSummary; vp?: undefined }
+
 interface Props {
-  viewports: ViewportSummary[]
-  /** Emulators and phones, shown after the viewports. */
-  devices: DeviceSummary[]
+  panes: Pane[]
   presets: DeviceProfile[]
   layout: LayoutMode
   columns: number
@@ -26,12 +29,21 @@ interface Props {
   onToggleMaximize: (id: string) => void
   /** Called with true while a pane is being dragged (native views must hide so drops land on HTML). */
   onDragging: (dragging: boolean) => void
+  /** Every pane id, in the new order. */
+  onReorder: (ids: string[]) => void
   /** Grid cells each pane spans (missing = 1×1). */
   spans: Record<string, Span>
   onSpan: (id: string, span: Span | null) => void
+  /** Auto-fit: sizes the user chose (missing = as large as fits). */
+  scales: Record<string, number>
+  onScale: (id: string, scale: number | null) => void
+  /** Filled in with "shrink the app window around the panes". */
+  fitWindow: React.RefObject<(() => Promise<void>) | null>
   suspended: boolean
   onAdd: () => void
 }
+
+type ResizeAxis = 'x' | 'y' | 'both'
 
 /**
  * The grid renders HTML placeholders only. Their on-screen rectangles are reported to
@@ -45,45 +57,84 @@ export function ViewportGrid(p: Props) {
   const frame = useRef(0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
-  const setOverEmptyRef = useRef<(v: boolean) => void>(() => {})
+  const [overEmpty, setOverEmpty] = useState(false)
   // While resizing, headers must not be draggable or the browser turns the gesture into a move.
   const [resizing, setResizing] = useState(false)
+  const ids = p.panes.map((x) => x.id)
+
   const endDrag = () => {
-    setOverEmptyRef.current(false)
+    setOverEmpty(false)
     setDragId(null)
     setOverId(null)
     p.onDragging(false)
   }
   const dropOn = (targetId: string) => {
     if (dragId && dragId !== targetId) {
-      const ids = p.viewports.map((v) => v.id).filter((id) => id !== dragId)
-      const from = p.viewports.findIndex((v) => v.id === dragId)
-      const to = p.viewports.findIndex((v) => v.id === targetId)
-      const at = ids.indexOf(targetId) + (from < to ? 1 : 0)
-      ids.splice(at, 0, dragId)
-      void api.reorder(ids)
+      const rest = ids.filter((id) => id !== dragId)
+      rest.splice(rest.indexOf(targetId) + (ids.indexOf(dragId) < ids.indexOf(targetId) ? 1 : 0), 0, dragId)
+      p.onReorder(rest)
     }
     endDrag()
   }
-  // Drop on empty space in the grid: put the pane at the slot under the pointer
+  // Drop on empty space: put the pane at the slot under the pointer
   // (after every pane that comes before that point in reading order).
-  const [overEmpty, setOverEmpty] = useState(false)
-  setOverEmptyRef.current = setOverEmpty
   const dropAtPoint = (x: number, y: number) => {
     if (dragId) {
-      const ids = p.viewports.map((v) => v.id).filter((id) => id !== dragId)
+      const rest = ids.filter((id) => id !== dragId)
       let at = 0
-      ids.forEach((id, i) => {
-        const cell = bodies.current.get(id)?.closest('.cell')
-        if (!cell) return
-        const r = cell.getBoundingClientRect()
-        if (r.bottom <= y || (r.top <= y && r.left <= x)) at = i + 1
+      rest.forEach((id, i) => {
+        const r = canvasRef.current?.querySelector(`[data-pane="${CSS.escape(id)}"]`)?.getBoundingClientRect()
+        if (r && (r.bottom <= y || (r.top <= y && r.left <= x))) at = i + 1
       })
-      ids.splice(at, 0, dragId)
-      void api.reorder(ids)
+      rest.splice(at, 0, dragId)
+      p.onReorder(rest)
     }
-    setOverEmpty(false)
     endDrag()
+  }
+
+  // ---- auto-fit: panes take the shape of their device
+  const [canvas, setCanvas] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const el = canvasRef.current!
+    const measure = () => {
+      const width = el.clientWidth - 2 * GAP
+      const height = el.clientHeight - 2 * GAP
+      setCanvas((c) => (c.width === width && c.height === height ? c : { width, height }))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  /** Size of the picture each real device sends: tells which way up it is. */
+  const [pictures, setPictures] = useState<Record<string, { width: number; height: number }>>({})
+  const onPicture = useCallback((id: string, width: number, height: number) => setPictures((prev) => ({ ...prev, [id]: { width, height } })), [])
+
+  const n = p.panes.length
+  const alone = !!p.maximizedId && ids.includes(p.maximizedId)
+  const visible = alone ? p.panes.filter((x) => x.id === p.maximizedId) : p.layout === 'tabs' ? p.panes.filter((x) => x.id === p.focusedId) : p.panes
+  const sizable = p.layout === 'fit' && !alone
+  // A pane shown by itself takes its device's shape in every layout.
+  const hug = alone || p.layout === 'fit' || p.layout === 'tabs'
+  const fitPanes: FitPane[] = visible.map((x) => ({ id: x.id, ...screenOf(x, pictures[x.id]), scale: sizable ? p.scales[x.id] : undefined }))
+  const fitKey = JSON.stringify(fitPanes)
+  const fit = useMemo(() => (hug ? fitLayout(JSON.parse(fitKey) as FitPane[], canvas) : null), [hug, fitKey, canvas])
+  const placed = new Map(fit?.rects.map((r) => [r.id, r]))
+
+  const latest = useRef({ fit, canvas })
+  latest.current = { fit, canvas }
+  p.fitWindow.current = async () => {
+    // A narrower window can wrap the toolbar and leave less height, so settle in a few steps.
+    for (let i = 0; i < 4; i++) {
+      const { fit, canvas } = latest.current
+      if (!fit?.rects.length) return
+      const dw = fit.width - canvas.width
+      const dh = fit.height - canvas.height
+      if (Math.abs(dw) < 2 && Math.abs(dh) < 2) return
+      await api.resizeWindow(dw, dh)
+      await new Promise((r) => setTimeout(r, 120))
+    }
   }
 
   const sync = useCallback(() => {
@@ -100,7 +151,7 @@ export function ViewportGrid(p: Props) {
     })
   }, [p.suspended])
 
-  useLayoutEffect(sync, [sync, p.viewports, p.devices, p.layout, p.columns, p.zoom, p.focusedId, p.maximizedId, p.spans])
+  useLayoutEffect(sync, [sync, p.panes, p.layout, p.columns, p.zoom, p.focusedId, p.maximizedId, p.spans, fit])
 
   useEffect(() => {
     const ro = new ResizeObserver(sync)
@@ -111,92 +162,171 @@ export function ViewportGrid(p: Props) {
       ro.disconnect()
       window.removeEventListener('resize', sync)
     }
-  }, [sync, p.viewports, p.devices, p.layout, p.maximizedId])
+  }, [sync, p.panes, p.layout, p.maximizedId, fit])
 
-  const n = p.viewports.length + p.devices.length
   const cols = p.layout === 'grid' ? p.columns || Math.min(5, Math.max(1, Math.ceil(Math.sqrt(n * 1.6)))) : 1
   const spanOf = (id: string): Span => {
-    const s = p.layout === 'grid' && !p.maximizedId ? p.spans[id] : undefined
+    const s = p.layout === 'grid' && !alone ? p.spans[id] : undefined
     return { cols: Math.min(cols, s?.cols ?? 1), rows: s?.rows ?? 1 }
   }
-  const area = p.viewports.reduce((sum, v) => sum + spanOf(v.id).cols * spanOf(v.id).rows, p.devices.length)
-  const rows = Math.max(1, Math.ceil(area / cols), ...p.viewports.map((v) => spanOf(v.id).rows))
+  const area = ids.reduce((sum, id) => sum + spanOf(id).cols * spanOf(id).rows, 0)
+  const rows = Math.max(1, Math.ceil(area / cols), ...ids.map((id) => spanOf(id).rows))
 
-  // Resize a pane by dragging the grip in its header: the pane snaps to whole grid cells
-  // (the page inside keeps the device's aspect ratio via the fit scale).
-  const startResize = (id: string, e: React.PointerEvent<HTMLElement>) => {
-    const cell = (e.currentTarget as HTMLElement).closest('.cell') as HTMLElement | null
-    if (!cell) return
+  /** Follow the pointer until it is released. `end(false)` = cancelled with Esc. */
+  const trackResize = (e: React.PointerEvent<HTMLElement>, move: (dx: number, dy: number) => void, end: (keep: boolean) => void) => {
     e.preventDefault()
     e.stopPropagation()
-    const start = spanOf(id)
-    const r = cell.getBoundingClientRect()
-    const gap = 8
-    const trackW = (r.width + gap) / start.cols
-    const trackH = (r.height + gap) / start.rows
     const x0 = e.clientX
     const y0 = e.clientY
-    const target = e.currentTarget
     // Switch the header's drag-to-move off right now (before React re-renders).
-    const head = target.closest('.cell-head') as HTMLElement | null
+    const head = e.currentTarget.closest('.cell-head') as HTMLElement | null
     if (head) head.draggable = false
     setResizing(true)
     p.onDragging(true)
-    // Listen on the window, not the grip: the gesture must end even if the pointer leaves
-    // the grip, capture is lost, or the window loses focus mid-drag.
-    const move = (ev: PointerEvent | MouseEvent) => {
-      const c = Math.max(1, Math.min(cols, Math.round((r.width + gap + ev.clientX - x0) / trackW)))
-      const rr = Math.max(1, Math.min(6, Math.round((r.height + gap + ev.clientY - y0) / trackH)))
-      p.onSpan(id, c === 1 && rr === 1 ? null : { cols: c, rows: rr })
-    }
-    const up = (ev?: PointerEvent | MouseEvent) => {
-      if (ev) move(ev)
-      window.removeEventListener('pointermove', move)
+    const onMove = (ev: PointerEvent | MouseEvent) => move(ev.clientX - x0, ev.clientY - y0)
+    const finish = (keep: boolean) => {
+      window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('mouseup', up)
-      window.removeEventListener('pointercancel', cancel)
-      window.removeEventListener('blur', cancel)
+      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('blur', stop)
+      window.removeEventListener('keydown', key)
       setResizing(false)
       p.onDragging(false)
+      end(keep)
     }
-    const cancel = () => up()
-    window.addEventListener('pointermove', move)
+    const up = (ev: PointerEvent | MouseEvent) => {
+      onMove(ev)
+      finish(true)
+    }
+    const stop = () => finish(true)
+    const key = (ev: KeyboardEvent) => ev.key === 'Escape' && finish(false)
+    // Listen on the window, not the grip: the gesture must end even if the pointer leaves
+    // the grip, capture is lost, or the window loses focus mid-drag.
+    window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', up)
     window.addEventListener('mouseup', up)
-    window.addEventListener('pointercancel', cancel)
-    window.addEventListener('blur', cancel)
+    window.addEventListener('pointercancel', stop)
+    window.addEventListener('blur', stop)
+    window.addEventListener('keydown', key)
   }
 
-  const maximized = p.maximizedId ? p.viewports.find((v) => v.id === p.maximizedId) : undefined
-  const maximizedDevice = p.maximizedId ? p.devices.find((d) => d.id === p.maximizedId) : undefined
-  const alone = !!maximized || !!maximizedDevice
-  const visibleDevices = maximized ? [] : maximizedDevice ? [maximizedDevice] : p.layout === 'tabs' ? p.devices.filter((d) => d.id === p.focusedId) : p.devices
-  const visibleList = maximizedDevice ? [] : maximized ? [maximized] : p.layout === 'tabs' ? p.viewports.filter((v) => v.id === p.focusedId) : p.viewports
-  const style: React.CSSProperties = alone
-    ? { gridTemplateColumns: '1fr', gridTemplateRows: '1fr', height: '100%' }
+  // Grid: the pane snaps to whole grid cells.
+  const startSpan = (id: string, e: React.PointerEvent<HTMLElement>) => {
+    const cell = e.currentTarget.closest('.cell')
+    if (!cell) return
+    const start = p.spans[id] ?? null
+    const from = spanOf(id)
+    const r = cell.getBoundingClientRect()
+    const trackW = (r.width + GAP) / from.cols
+    const trackH = (r.height + GAP) / from.rows
+    trackResize(
+      e,
+      (dx, dy) => {
+        const c = Math.max(1, Math.min(cols, Math.round((r.width + GAP + dx) / trackW)))
+        const rr = Math.max(1, Math.min(6, Math.round((r.height + GAP + dy) / trackH)))
+        p.onSpan(id, c === 1 && rr === 1 ? null : { cols: c, rows: rr })
+      },
+      (keep) => !keep && p.onSpan(id, start)
+    )
+  }
+
+  // Auto-fit: any size, always in the device's shape. An outline follows the pointer and the
+  // other panes move once, on release, so nothing jumps around under the pointer.
+  const [ghost, setGhost] = useState<{ x: number; y: number; width: number; height: number; scale: number } | null>(null)
+  const startScale = (id: string, axis: ResizeAxis, e: React.PointerEvent<HTMLElement>) => {
+    const r = placed.get(id)
+    const pane = fitPanes.find((x) => x.id === id)
+    if (!r || !pane) return
+    let scale: number | null = null
+    trackResize(
+      e,
+      (dx, dy) => {
+        if (scale === null && Math.hypot(dx, dy) < 3) return
+        const sx = r.scale + dx / pane.width
+        const sy = r.scale + dy / pane.height
+        scale = clampScale(axis === 'x' ? sx : axis === 'y' ? sy : Math.max(sx, sy), pane, canvas)
+        setGhost({ x: r.x, y: r.y, width: pane.width * scale + 2, height: pane.height * scale + CHROME_H, scale })
+      },
+      (keep) => {
+        setGhost(null)
+        if (keep && scale !== null) p.onScale(id, scale)
+      }
+    )
+  }
+
+  const style: React.CSSProperties = hug
+    ? { position: 'relative', display: 'block', minHeight: '100%', height: fit?.height }
     : p.layout === 'grid'
       ? {
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           gridAutoFlow: 'row dense',
-          gridAutoRows: p.zoom ? `${p.zoom}px` : `calc((100% - ${(rows - 1) * 8}px) / ${rows})`,
+          gridAutoRows: p.zoom ? `${p.zoom}px` : `calc((100% - ${(rows - 1) * GAP}px) / ${rows})`,
           height: p.zoom ? 'auto' : '100%'
         }
-      : p.layout === 'focus'
-        ? { gridTemplateColumns: n > 1 ? 'minmax(0, 3fr) minmax(0, 1fr)' : '1fr', gridTemplateRows: `repeat(${Math.max(1, n - 1)}, minmax(0, 1fr))`, height: '100%' }
-        : { gridTemplateColumns: '1fr', gridTemplateRows: '1fr', height: '100%' }
+      : { gridTemplateColumns: n > 1 ? 'minmax(0, 3fr) minmax(0, 1fr)' : '1fr', gridTemplateRows: `repeat(${Math.max(1, n - 1)}, minmax(0, 1fr))`, height: '100%' }
+
+  const cellStyle = (id: string): React.CSSProperties | undefined => {
+    const r = placed.get(id)
+    if (r) return { position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height }
+    const s = spanOf(id)
+    return s.cols > 1 || s.rows > 1 ? { gridColumn: `span ${s.cols}`, gridRow: `span ${s.rows}` } : undefined
+  }
+
+  const renderPane = (x: Pane) => {
+    const { id } = x
+    const r = placed.get(id)
+    const focused = id === p.focusedId
+    const span = spanOf(id)
+    const frame: PaneFrame = {
+      focused,
+      big: alone || (p.layout !== 'grid' && p.layout !== 'fit' && focused),
+      maximized: alone,
+      style: cellStyle(id),
+      movable: !alone && !resizing,
+      dragging: dragId === id,
+      dropTarget: overId === id && dragId !== id,
+      onDragStart: () => {
+        setDragId(id)
+        p.onDragging(true)
+      },
+      onDragOver: () => dragId && setOverId(id),
+      onDrop: () => dropOn(id),
+      onDragEnd: endDrag,
+      onToggleMaximize: () => p.onToggleMaximize(id),
+      onFocus: () => p.onFocus(id),
+      zoom: sizable && r && (
+        <ZoomSelect scale={r.scale} chosen={p.scales[id]} max={maxScale(fitPanes.find((f) => f.id === id)!, canvas)} onChange={(s) => p.onScale(id, s)} />
+      )
+    }
+    if (x.device) return <DeviceCell key={id} device={x.device} frame={frame} onPicture={onPicture} />
+    return (
+      <ViewportCell
+        key={id}
+        vp={x.vp}
+        presets={p.presets}
+        frame={frame}
+        grip={
+          p.layout === 'grid' && !alone
+            ? { on: span.cols > 1 || span.rows > 1, title: `Drag to resize (${span.cols}×${span.rows} cells) · double-click: 1×1`, start: (e) => startSpan(id, e), reset: () => p.onSpan(id, null) }
+            : null
+        }
+        onToggleBroadcast={() => p.onToggleBroadcast(id)}
+        bodyRef={(el) => {
+          if (el) bodies.current.set(id, el)
+          else bodies.current.delete(id)
+        }}
+      />
+    )
+  }
 
   return (
     <div className="canvas-wrap">
       {p.layout === 'tabs' && (
         <div className="tabs">
-          {p.viewports.map((v) => (
-            <button key={v.id} className={v.id === p.focusedId ? 'tab active' : 'tab'} onClick={() => p.onFocus(v.id)}>
-              {v.settings.name}
-            </button>
-          ))}
-          {p.devices.map((d) => (
-            <button key={d.id} className={d.id === p.focusedId ? 'tab active' : 'tab'} onClick={() => p.onFocus(d.id)}>
-              {d.name}
+          {p.panes.map((x) => (
+            <button key={x.id} className={x.id === p.focusedId ? 'tab active' : 'tab'} onClick={() => p.onFocus(x.id)}>
+              {x.vp ? x.vp.settings.name : x.device.name}
             </button>
           ))}
         </div>
@@ -212,7 +342,7 @@ export function ViewportGrid(p: Props) {
           </div>
         ) : (
           <div
-            className={`grid ${overEmpty ? 'drop-empty' : ''}`}
+            className={`grid ${hug ? 'fit' : ''} ${overEmpty ? 'drop-empty' : ''}`}
             style={style}
             onDragOver={(e) => {
               if (!dragId) return
@@ -231,48 +361,30 @@ export function ViewportGrid(p: Props) {
               dropAtPoint(e.clientX, e.clientY)
             }}
           >
-            {visibleList.map((v) => (
-              <ViewportCell
-                key={v.id}
-                vp={v}
-                presets={p.presets}
-                focused={v.id === p.focusedId}
-                big={!!maximized || (p.layout !== 'grid' && v.id === p.focusedId)}
-                maximized={!!maximized}
-                span={spanOf(v.id)}
-                resizable={p.layout === 'grid' && !maximized}
-                movable={!maximized && !resizing}
-                onResizeStart={(e) => startResize(v.id, e)}
-                onResetSpan={() => p.onSpan(v.id, null)}
-                dragging={dragId === v.id}
-                dropTarget={overId === v.id && dragId !== v.id}
-                onDragStart={() => {
-                  setDragId(v.id)
-                  p.onDragging(true)
-                }}
-                onDragOver={() => setOverId(v.id)}
-                onDrop={() => dropOn(v.id)}
-                onDragEnd={endDrag}
-                onToggleMaximize={() => p.onToggleMaximize(v.id)}
-                onFocus={() => p.onFocus(v.id)}
-                onToggleBroadcast={() => p.onToggleBroadcast(v.id)}
-                bodyRef={(el) => {
-                  if (el) bodies.current.set(v.id, el)
-                  else bodies.current.delete(v.id)
-                }}
-              />
-            ))}
-            {visibleDevices.map((d) => (
-              <DeviceCell
-                key={d.id}
-                device={d}
-                focused={d.id === p.focusedId}
-                big={!!maximizedDevice || (p.layout !== 'grid' && d.id === p.focusedId)}
-                maximized={!!maximizedDevice}
-                onFocus={() => p.onFocus(d.id)}
-                onToggleMaximize={() => p.onToggleMaximize(d.id)}
-              />
-            ))}
+            {(hug ? visible.filter((x) => placed.has(x.id)) : visible).map(renderPane)}
+            {sizable &&
+              fit?.rects.map((r) =>
+                (['x', 'y', 'both'] as const).map((axis) => (
+                  <div
+                    key={`${r.id} ${axis}`}
+                    className={`edge edge-${axis}`}
+                    title="Drag to resize · double-click: automatic size"
+                    style={{
+                      left: axis === 'y' ? r.x : r.x + r.width,
+                      top: axis === 'x' ? r.y : r.y + r.height,
+                      width: axis === 'y' ? r.width : GAP,
+                      height: axis === 'x' ? r.height : GAP
+                    }}
+                    onPointerDown={(e) => e.button === 0 && startScale(r.id, axis, e)}
+                    onDoubleClick={() => p.onScale(r.id, null)}
+                  />
+                ))
+              )}
+            {ghost && (
+              <div className="ghost" style={{ left: ghost.x, top: ghost.y, width: ghost.width, height: ghost.height }}>
+                {Math.round(ghost.scale * 100)}%
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -280,30 +392,82 @@ export function ViewportGrid(p: Props) {
   )
 }
 
-interface CellProps {
-  vp: ViewportSummary
-  presets: DeviceProfile[]
+/** Device screen size in its own units, the way up it is now. */
+function screenOf(x: Pane, picture?: { width: number; height: number }): { width: number; height: number } {
+  if (x.vp) return { width: x.vp.settings.device.width, height: x.vp.settings.device.height }
+  const s = x.device.screen ?? { width: 400, height: 860 }
+  if (!picture) return s
+  const width = picture.width > picture.height ? Math.max(s.width, s.height) : Math.min(s.width, s.height)
+  return { width, height: (width * picture.height) / picture.width }
+}
+
+/** What a pane needs to know about its place in the layout, whatever it shows. */
+export interface PaneFrame {
   focused: boolean
   big: boolean
   maximized: boolean
-  onToggleMaximize: () => void
-  span: Span
-  resizable: boolean
+  style: React.CSSProperties | undefined
   movable: boolean
-  onResizeStart: (e: React.PointerEvent<HTMLElement>) => void
-  onResetSpan: () => void
   dragging: boolean
   dropTarget: boolean
   onDragStart: () => void
   onDragOver: () => void
   onDrop: () => void
   onDragEnd: () => void
+  onToggleMaximize: () => void
   onFocus: () => void
+  /** Size control, in the layouts that have one. */
+  zoom: React.ReactNode
+}
+
+export const cellClass = (f: PaneFrame) => `cell ${f.focused ? 'focused' : ''} ${f.big ? 'big' : ''} ${f.dragging ? 'dragging' : ''} ${f.dropTarget ? 'drop-target' : ''}`
+
+/** Drop target: the pane itself. */
+export const cellProps = (id: string, f: PaneFrame) => ({
+  'data-pane': id,
+  style: f.style,
+  onMouseDown: f.onFocus,
+  onDragOver: (e: React.DragEvent) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move' as const
+    f.onDragOver()
+  },
+  onDrop: (e: React.DragEvent) => {
+    e.preventDefault()
+    f.onDrop()
+  }
+})
+
+const CONTROLS = 'button, select, input, .grip'
+
+/** Drag handle: the pane's header. */
+export const headProps = (id: string, f: PaneFrame) => ({
+  className: 'cell-head',
+  title: 'Drag to move · double-click to enlarge / restore',
+  draggable: f.movable,
+  onDragStart: (e: React.DragEvent) => {
+    if ((e.target as HTMLElement).closest(CONTROLS)) return e.preventDefault()
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', id)
+    f.onDragStart()
+  },
+  onDragEnd: f.onDragEnd,
+  onDoubleClick: (e: React.MouseEvent) => {
+    if (!(e.target as HTMLElement).closest(CONTROLS)) f.onToggleMaximize()
+  }
+})
+
+interface CellProps {
+  vp: ViewportSummary
+  presets: DeviceProfile[]
+  frame: PaneFrame
+  grip: { on: boolean; title: string; start: (e: React.PointerEvent<HTMLElement>) => void; reset: () => void } | null
   onToggleBroadcast: () => void
   bodyRef: (el: HTMLDivElement | null) => void
 }
 
-function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, span, resizable, movable, onResizeStart, onResetSpan, dragging, dropTarget, onDragStart, onDragOver, onDrop, onDragEnd, onFocus, onToggleBroadcast, bodyRef }: CellProps) {
+function ViewportCell({ vp, presets, frame, grip, onToggleBroadcast, bodyRef }: CellProps) {
+  const { maximized, onToggleMaximize } = frame
   const [url, setUrl] = useState(vp.url)
   const [editing, setEditing] = useState(false)
   useEffect(() => {
@@ -312,36 +476,8 @@ function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, 
 
   const d = vp.settings.device
   return (
-    <section
-      className={`cell ${focused ? 'focused' : ''} ${big ? 'big' : ''} ${dragging ? 'dragging' : ''} ${dropTarget ? 'drop-target' : ''} status-${vp.status}`}
-      onMouseDown={onFocus}
-      style={span.cols > 1 || span.rows > 1 ? { gridColumn: `span ${span.cols}`, gridRow: `span ${span.rows}` } : undefined}
-      onDragOver={(e) => {
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'move'
-        onDragOver()
-      }}
-      onDrop={(e) => {
-        e.preventDefault()
-        onDrop()
-      }}
-    >
-      <div
-        className="cell-head"
-        title="Drag to move · double-click to enlarge / restore"
-        draggable={movable}
-        onDragStart={(e) => {
-          if ((e.target as HTMLElement).closest('button, select, input, .grip')) return e.preventDefault()
-          e.dataTransfer.effectAllowed = 'move'
-          e.dataTransfer.setData('text/plain', vp.id)
-          onDragStart()
-        }}
-        onDragEnd={onDragEnd}
-        onDoubleClick={(e) => {
-          if ((e.target as HTMLElement).closest('button, select, input, .grip')) return
-          onToggleMaximize()
-        }}
-      >
+    <section className={`${cellClass(frame)} status-${vp.status}`} {...cellProps(vp.id, frame)}>
+      <div {...headProps(vp.id, frame)}>
         <span className={`dot ${vp.status}`} title={vp.status} />
         <strong title={vp.partition}>{vp.settings.name}</strong>
         {vp.settings.role && <span className="tag">{vp.settings.role}</span>}
@@ -360,14 +496,14 @@ function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, 
           ))}
         </select>
         <div className="grow" />
-        {resizable && (
+        {grip && (
           <span
-            className={span.cols > 1 || span.rows > 1 ? 'icon grip on' : 'icon grip'}
-            title={`Drag to resize (${span.cols}×${span.rows} cells) · double-click: 1×1`}
-            onPointerDown={onResizeStart}
+            className={grip.on ? 'icon grip on' : 'icon grip'}
+            title={grip.title}
+            onPointerDown={grip.start}
             onDoubleClick={(e) => {
               e.stopPropagation()
-              onResetSpan()
+              grip.reset()
             }}
           >
             ⇲
@@ -408,7 +544,8 @@ function ViewportCell({ vp, presets, focused, big, maximized, onToggleMaximize, 
           ⟳
         </button>
         <input value={url} onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onChange={(e) => setUrl(e.target.value)} spellCheck={false} />
-        <span className="muted small">{vp.memoryMB ? `${vp.memoryMB} MB` : ''}</span>
+        {frame.zoom}
+        <span className="muted small memory">{vp.memoryMB ? `${vp.memoryMB} MB` : ''}</span>
       </form>
       <div className="cell-body" ref={bodyRef}>
         {vp.status === 'sleeping' && (

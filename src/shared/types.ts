@@ -157,6 +157,7 @@ export const IPC = {
   navigate: 'vp:navigate',
   history: 'vp:history',
   setLayout: 'vp:layout',
+  resizeWindow: 'win:resize',
   setFocus: 'vp:focus',
   reorder: 'vp:reorder',
   setBroadcast: 'vp:broadcast',

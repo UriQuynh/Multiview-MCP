@@ -62,7 +62,7 @@ flowchart LR
 | stdio bridge | `src/bridge/bridge.ts`, `stdio-bridge.ts` | stdio ⇄ Streamable HTTP proxy for agents that can only spawn a process while the app is already running. |
 | Shell preload | `src/preload/shell.ts` | Typed, minimal `window.shellApi`. Corrects rects for shell zoom. |
 | Viewport preload | `src/preload/viewport.ts` | Isolated-world listener used only by sync mode (leader pane reports trusted scroll/click). Inert otherwise. |
-| React UI | `src/renderer/src/**` | Toolbar, grid/focus/tabs layouts, per-pane device picker and URL bar, add-viewport dialog, settings + MCP activity panel. |
+| React UI | `src/renderer/src/**` | Toolbar, auto-fit (`fitLayout.ts`, pure geometry) / grid / focus / tabs layouts, per-pane device picker and URL bar, add-viewport dialog, settings + MCP activity panel. |
 
 ### How native views are placed in a React grid
 
