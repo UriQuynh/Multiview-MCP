@@ -26,7 +26,7 @@ Status key: ✅ handled in code and checked in the smoke test · ☑️ handled 
 | B2 | UA string and Client Hints disagree | Presets build UA and `userAgentMetadata` from the embedded Chromium version; `Sec-CH-UA-*` headers follow the preset. iOS presets send a Safari UA, but the engine is still Blink and `navigator.userAgentData` still exists, so this tests server-side sniffing only, not WebKit rendering. | ✅ / ⚠️ |
 | B3 | Timezone / locale | CDP `setTimezoneOverride` / `setLocaleOverride` + `Accept-Language`, reapplied on each main-frame navigation. | ✅ timezone |
 | B4 | SOCKS5 with username/password | Chromium does not support SOCKS5 auth. Use an HTTP(S) proxy for authenticated routes, or a local unauthenticated forwarder. | ⚠️ |
-| B5 | Permission prompts differ per account (geolocation, camera, notifications) | Denied by default in every session; only clipboard write, fullscreen and pointer lock are allowed. | ☑️ |
+| B5 | Permission prompts differ per account (geolocation, camera, notifications) | Denied by default in every session; only clipboard write, fullscreen and pointer lock are allowed. Location and camera can be turned on per pane: a chosen position, and a test picture or this computer's camera (that one only by the user, never over MCP). The test camera does not reach cross-origin iframes. | ✅ |
 | B6 | Canvas/WebGL/audio fingerprints are identical across viewports | Same machine, same GPU. Not spoofed: this is a testing tool, not an anti-detect browser. Use proxies plus distinct accounts for rate-limit separation. | ⚠️ out of scope |
 
 ## C. Ports and transports

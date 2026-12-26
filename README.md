@@ -51,6 +51,9 @@ or `%APPDATA%\multiview-mcp`).
   shuts the device down only if Multiview started it. Android needs the Android SDK (Android Studio)
   and at least one virtual device; iOS needs Xcode on a Mac with Apple silicon. iPhones connected
   over USB are not supported.
+* **Location and camera** (side panel, per pane, refused by default): give the page a test position, and a
+  test picture as its camera (for example a QR code or a portrait) or this computer's own camera. The site
+  under test may save them as real data. Agents use `configure_viewport` (`location`, `camera`, `camera_image`).
 * The side panel edits timezone, locale, proxy, CPU throttle and extra headers, and shows
   every MCP tool call.
 

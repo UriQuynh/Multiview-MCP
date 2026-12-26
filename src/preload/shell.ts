@@ -21,6 +21,7 @@ const api: ShellApi = {
   windowAction: (action) => ipcRenderer.invoke(IPC.windowAction, action),
   listDisplays: () => ipcRenderer.invoke(IPC.listDisplays),
   setFocus: (id) => ipcRenderer.invoke(IPC.setFocus, id),
+  pickCameraImage: () => ipcRenderer.invoke(IPC.pickCameraImage),
   reorder: (ids) => ipcRenderer.invoke(IPC.reorder, ids),
   setBroadcast: (ids, mirroring) => ipcRenderer.invoke(IPC.setBroadcast, ids, mirroring),
   setSleep: (id, asleep) => ipcRenderer.invoke(IPC.setSleep, id, asleep),

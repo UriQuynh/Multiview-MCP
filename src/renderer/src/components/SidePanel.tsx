@@ -1,7 +1,18 @@
 import { useEffect, useState } from 'react'
-import type { McpActivity, McpStatus, ViewportSummary } from '../../../shared/types'
+import type { CameraMode, GeoPoint, McpActivity, McpStatus, ViewportSummary } from '../../../shared/types'
 
 const api = window.shellApi
+
+/** Centre of Ho Chi Minh City. */
+const TEST_LOCATION = '10.776900, 106.700900'
+
+/** "lat, lng", as copied from a map. Empty = no location. */
+function parseLocation(s: string, accuracy: number): GeoPoint | null {
+  if (!s.trim()) return null
+  const m = /^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(s)
+  if (!m) throw new Error(`Location must look like ${TEST_LOCATION}`)
+  return { latitude: Number(m[1]), longitude: Number(m[2]), accuracy }
+}
 
 interface Props {
   viewport: ViewportSummary | null
@@ -46,6 +57,9 @@ function ViewportSettingsForm({ vp }: { vp: ViewportSummary }) {
   const [cpu, setCpu] = useState(s.cpuThrottle ?? 1)
   const [proxy, setProxy] = useState(s.proxy?.url ?? '')
   const [headers, setHeaders] = useState(Object.entries(s.extraHeaders ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'))
+  const [location, setLocation] = useState(s.location ? `${s.location.latitude}, ${s.location.longitude}` : '')
+  const [camera, setCamera] = useState<CameraMode>(s.camera ?? 'off')
+  const [cameraImage, setCameraImage] = useState(s.cameraImage ?? null)
   const [msg, setMsg] = useState<string | null>(null)
   useEffect(() => setMsg(null), [vp.id])
 
@@ -63,6 +77,9 @@ function ViewportSettingsForm({ vp }: { vp: ViewportSummary }) {
         locale: locale || undefined,
         cpuThrottle: cpu,
         extraHeaders,
+        location: parseLocation(location, s.location?.accuracy ?? 20),
+        camera,
+        cameraImage,
         proxy: proxy ? { ...(s.proxy ?? {}), url: proxy } : null
       })
       setMsg('Saved')
@@ -103,6 +120,41 @@ function ViewportSettingsForm({ vp }: { vp: ViewportSummary }) {
       <label>
         Proxy <input value={proxy} onChange={(e) => setProxy(e.target.value)} placeholder="direct" />
       </label>
+      <label>
+        Location given to the page
+        <span className="row">
+          <input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="refused" title="Latitude, longitude, as copied from Google Maps. Empty = the page is refused." />
+          {!location && (
+            <button type="button" className="fixed" onClick={() => setLocation(TEST_LOCATION)}>
+              Use a test location
+            </button>
+          )}
+        </span>
+      </label>
+      <label>
+        Camera given to the page
+        <select value={camera} onChange={(e) => setCamera(e.target.value as CameraMode)}>
+          <option value="off">Refused</option>
+          <option value="test">Test picture</option>
+          <option value="computer">This computer's camera</option>
+        </select>
+      </label>
+      {camera === 'test' && (
+        <div className="row">
+          <span className="ellipsis muted" title={cameraImage ?? undefined}>
+            {cameraImage?.split(/[\\/]/).pop() ?? 'Test pattern'}
+          </span>
+          {cameraImage && (
+            <button className="fixed" onClick={() => setCameraImage(null)}>
+              Remove
+            </button>
+          )}
+          <button className="fixed" title="For example a QR code to scan, or a portrait" onClick={() => void api.pickCameraImage().then((f) => f && setCameraImage(f))}>
+            Choose picture…
+          </button>
+        </div>
+      )}
+      {(location || camera === 'test') && <div className="muted small">The site under test may save this location or picture as real data.</div>}
       <label>
         CPU throttle ×{cpu}
         <input type="range" min={1} max={8} value={cpu} onChange={(e) => setCpu(Number(e.target.value))} />

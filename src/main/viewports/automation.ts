@@ -283,13 +283,7 @@ export async function scroll(
  * attach arbitrary local files (e.g. ~/.ssh) to a web form. Agents without local files
  * can send content_base64, which is written under <userData>/uploads/<uuid>/.
  */
-export async function uploadFile(
-  vp: Viewport,
-  t: Target,
-  files: { path?: string; name?: string; contentBase64?: string }[],
-  allowedRoots: string[],
-  uploadsDir: string
-): Promise<string[]> {
+export async function localFiles(files: LocalFile[], allowedRoots: string[], uploadsDir: string): Promise<string[]> {
   const real: string[] = []
   for (const f of files) {
     if (f.contentBase64 !== undefined) {
@@ -306,6 +300,17 @@ export async function uploadFile(
     }
   }
   if (real.length === 0) throw new Error('No files given.')
+  return real
+}
+
+export interface LocalFile {
+  path?: string
+  name?: string
+  contentBase64?: string
+}
+
+export async function uploadFile(vp: Viewport, t: Target, files: LocalFile[], allowedRoots: string[], uploadsDir: string): Promise<string[]> {
+  const real = await localFiles(files, allowedRoots, uploadsDir)
   const el = await resolveTarget(vp, t)
   const isFile = await callOn<boolean>(vp, el.objectId, `function(){ return this.tagName === 'INPUT' && this.type === 'file' }`)
   if (!isFile) throw new Error('Target is not an <input type="file">. Target the input itself (it may be visually hidden).')

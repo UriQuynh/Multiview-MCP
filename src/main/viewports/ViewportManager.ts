@@ -21,6 +21,9 @@ export interface CreateViewportInput {
   timezone?: string
   locale?: string
   cpuThrottle?: number
+  location?: ViewportSettings['location']
+  camera?: ViewportSettings['camera']
+  cameraImage?: ViewportSettings['cameraImage']
   /** Exact device profile (used when restoring saved profiles, incl. custom sizes). */
   deviceProfile?: DeviceProfile
 }
@@ -129,6 +132,9 @@ export class ViewportManager extends EventEmitter {
       timezone: input.timezone,
       locale: input.locale,
       cpuThrottle: input.cpuThrottle,
+      location: input.location,
+      camera: input.camera,
+      cameraImage: input.cameraImage,
       startUrl: input.startUrl,
       role: input.role
     }

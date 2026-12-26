@@ -104,3 +104,4 @@ button.danger:hover { color: var(--bad); }
 .tiles { display: flex; justify-content: space-between; }
 button.tile { padding: 6px; line-height: 0; } button.tile:disabled { opacity: .4; cursor: default; }
 .popover .item { display: block; width: 100%; text-align: left; background: transparent; border-color: transparent; } .popover .item:hover { background: #262c38; }
+.row > .fixed { flex: none; }

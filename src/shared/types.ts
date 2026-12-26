@@ -41,6 +41,16 @@ export interface ProxyConfig {
   bypass?: string
 }
 
+export interface GeoPoint {
+  latitude: number
+  longitude: number
+  /** Metres. */
+  accuracy: number
+}
+
+/** 'test' = a picture or test pattern, 'computer' = this computer's own camera. */
+export type CameraMode = 'off' | 'test' | 'computer'
+
 export interface ViewportSettings {
   name: string
   /** true => persist:session_<uuid> (survives restarts); false => in-memory partition. */
@@ -50,6 +60,12 @@ export interface ViewportSettings {
   extraHeaders?: Record<string, string>
   timezone?: string
   locale?: string
+  /** Position the page gets when it asks for one. Missing = the page is refused. */
+  location?: GeoPoint | null
+  /** Missing = 'off': the page is refused. */
+  camera?: CameraMode
+  /** PNG / JPEG file the test camera shows. Missing = a test pattern. */
+  cameraImage?: string | null
   /** CDP CPU throttling rate (1 = none, 4 = 4x slower). */
   cpuThrottle?: number
   startUrl?: string
@@ -170,6 +186,7 @@ export const IPC = {
   windowAction: 'win:action',
   listDisplays: 'win:displays',
   setFocus: 'vp:focus',
+  pickCameraImage: 'vp:pick-camera-image',
   reorder: 'vp:reorder',
   setBroadcast: 'vp:broadcast',
   setSleep: 'vp:sleep',

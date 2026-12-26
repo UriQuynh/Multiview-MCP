@@ -23,6 +23,8 @@ export interface ShellApi {
   windowAction(action: WindowAction): Promise<void>
   listDisplays(): Promise<DisplayInfo[]>
   setFocus(id: string): Promise<void>
+  /** Asks for a PNG / JPEG; null if cancelled. */
+  pickCameraImage(): Promise<string | null>
   /** New pane order (ids); unknown ids are ignored, missing ones keep their place at the end. */
   reorder(ids: string[]): Promise<void>
   setBroadcast(ids: string[], mirroring: boolean): Promise<void>
