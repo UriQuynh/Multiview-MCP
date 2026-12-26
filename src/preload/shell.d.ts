@@ -1,4 +1,4 @@
-import type { CellRect, DeviceFrame, DeviceKey, DeviceProfile, DeviceSummary, DeviceTargets, McpActivity, McpStatus, ProxyConfig, TouchPhase, ViewportSettings, ViewportSummary } from '../shared/types'
+import type { CellRect, DeviceFrame, DeviceKey, DeviceProfile, DeviceSummary, DeviceTargets, DisplayInfo, McpActivity, McpStatus, ProxyConfig, TouchPhase, ViewportSettings, ViewportSummary, WindowAction } from '../shared/types'
 
 export interface CreateViewportRequest {
   name?: string
@@ -20,6 +20,8 @@ export interface ShellApi {
   setLayout(rects: CellRect[]): Promise<void>
   /** Make the app window larger or smaller by this much, within its screen. */
   resizeWindow(dw: number, dh: number): Promise<void>
+  windowAction(action: WindowAction): Promise<void>
+  listDisplays(): Promise<DisplayInfo[]>
   setFocus(id: string): Promise<void>
   /** New pane order (ids); unknown ids are ignored, missing ones keep their place at the end. */
   reorder(ids: string[]): Promise<void>

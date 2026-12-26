@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CellRect, DeviceProfile, DeviceSummary, ViewportSummary } from '../../../shared/types'
-import { CHROME_H, clampScale, fitLayout, GAP, maxScale, type FitPane } from '../fitLayout'
+import { arrange, CHROME_H, GAP, MIN_SCALE, type Arrangement, type FitPane } from '../fitLayout'
 import { DeviceCell } from './DeviceCell'
 import type { LayoutMode } from './Toolbar'
 import { ZoomSelect } from './ZoomSelect'
@@ -34,6 +34,8 @@ interface Props {
   /** Grid cells each pane spans (missing = 1×1). */
   spans: Record<string, Span>
   onSpan: (id: string, span: Span | null) => void
+  /** Auto-fit: where panes go. */
+  arrangement: Arrangement
   /** Auto-fit: sizes the user chose (missing = as large as fits). */
   scales: Record<string, number>
   onScale: (id: string, scale: number | null) => void
@@ -119,7 +121,8 @@ export function ViewportGrid(p: Props) {
   const hug = alone || p.layout === 'fit' || p.layout === 'tabs'
   const fitPanes: FitPane[] = visible.map((x) => ({ id: x.id, ...screenOf(x, pictures[x.id]), scale: sizable ? p.scales[x.id] : undefined }))
   const fitKey = JSON.stringify(fitPanes)
-  const fit = useMemo(() => (hug ? fitLayout(JSON.parse(fitKey) as FitPane[], canvas) : null), [hug, fitKey, canvas])
+  const how = sizable ? p.arrangement : 'auto'
+  const fit = useMemo(() => (hug ? arrange(JSON.parse(fitKey) as FitPane[], canvas, how) : null), [hug, fitKey, canvas, how])
   const placed = new Map(fit?.rects.map((r) => [r.id, r]))
 
   const latest = useRef({ fit, canvas })
@@ -245,7 +248,7 @@ export function ViewportGrid(p: Props) {
         if (scale === null && Math.hypot(dx, dy) < 3) return
         const sx = r.scale + dx / pane.width
         const sy = r.scale + dy / pane.height
-        scale = clampScale(axis === 'x' ? sx : axis === 'y' ? sy : Math.max(sx, sy), pane, canvas)
+        scale = Math.max(MIN_SCALE, Math.min(r.max, axis === 'x' ? sx : axis === 'y' ? sy : Math.max(sx, sy)))
         setGhost({ x: r.x, y: r.y, width: pane.width * scale + 2, height: pane.height * scale + CHROME_H, scale })
       },
       (keep) => {
@@ -296,7 +299,7 @@ export function ViewportGrid(p: Props) {
       onToggleMaximize: () => p.onToggleMaximize(id),
       onFocus: () => p.onFocus(id),
       zoom: sizable && r && (
-        <ZoomSelect scale={r.scale} chosen={p.scales[id]} max={maxScale(fitPanes.find((f) => f.id === id)!, canvas)} onChange={(s) => p.onScale(id, s)} />
+        <ZoomSelect scale={r.scale} chosen={p.scales[id]} max={r.max} onChange={(s) => p.onScale(id, s)} />
       )
     }
     if (x.device) return <DeviceCell key={id} device={x.device} frame={frame} onPicture={onPicture} />

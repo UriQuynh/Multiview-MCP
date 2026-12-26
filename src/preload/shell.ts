@@ -18,6 +18,8 @@ const api: ShellApi = {
     return ipcRenderer.invoke(IPC.setLayout, scaled)
   },
   resizeWindow: (dw, dh) => ipcRenderer.invoke(IPC.resizeWindow, dw * webFrame.getZoomFactor(), dh * webFrame.getZoomFactor()),
+  windowAction: (action) => ipcRenderer.invoke(IPC.windowAction, action),
+  listDisplays: () => ipcRenderer.invoke(IPC.listDisplays),
   setFocus: (id) => ipcRenderer.invoke(IPC.setFocus, id),
   reorder: (ids) => ipcRenderer.invoke(IPC.reorder, ids),
   setBroadcast: (ids, mirroring) => ipcRenderer.invoke(IPC.setBroadcast, ids, mirroring),

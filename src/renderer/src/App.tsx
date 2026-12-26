@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DeviceProfile, DeviceSummary, McpActivity, McpStatus, ViewportSummary } from '../../shared/types'
 import '../../preload/shell.d'
 import { Toolbar, type LayoutMode } from './components/Toolbar'
+import type { Arrangement } from './fitLayout'
+import { ArrangeMenu } from './components/ArrangeMenu'
 import { ViewportGrid, type Pane, type Span } from './components/ViewportGrid'
 import { AddViewportDialog } from './components/AddViewportDialog'
 import { AddDeviceDialog } from './components/AddDeviceDialog'
@@ -72,6 +74,8 @@ export function App() {
   )
   /** Auto-fit: pane sizes chosen by the user. */
   const [scales, setScales] = useStored<Record<string, number>>('multiview.scales', {})
+  const [arrangement, setArrangement] = useStored<Arrangement>('multiview.arrangement', 'auto')
+  const [menuOpen, setMenuOpen] = useState(false)
   const [order, setOrder] = useStored<string[]>('multiview.order', [])
   const fitWindow = useRef<(() => Promise<void>) | null>(null)
 
@@ -131,6 +135,7 @@ export function App() {
     void api.reorder(ids)
   }
 
+  const focusedPane = panes.find((x) => x.id === focusedId)
   const focused = viewports.find((v) => v.id === focusedId) ?? null
 
   return (
@@ -153,6 +158,21 @@ export function App() {
         panelOpen={panelOpen}
         onTogglePanel={() => setPanelOpen((p) => !p)}
         count={panes.length}
+        arrange={
+          <ArrangeMenu
+            value={layout === 'fit' ? arrangement : null}
+            focused={focusedPane ? { id: focusedPane.id, name: focusedPane.vp?.settings.name ?? focusedPane.device!.name } : null}
+            maximized={!!maximizedId}
+            onArrange={(a) => {
+              setLayout('fit')
+              setMaximizedId(null)
+              setArrangement(a)
+            }}
+            onMaximize={() => setMaximizedId((cur) => (cur ? null : focusedId))}
+            onOpenChange={setMenuOpen}
+          />
+        }
+        canFitWindow={panes.length > 0 && (!!maximizedId || layout === 'tabs' || (layout === 'fit' && arrangement === 'auto'))}
         customSizes={panes.some((x) => scales[x.id])}
         onResetSizes={() => setScales({})}
         onFitWindow={() => void fitWindow.current?.()}
@@ -173,10 +193,11 @@ export function App() {
             setMaximizedId((cur) => (cur === id ? null : id))
           }}
           // Native views are drawn above HTML: hide them while any HTML overlay is open.
-          suspended={dialogOpen || deviceDialogOpen || dragging}
+          suspended={menuOpen || dialogOpen || deviceDialogOpen || dragging}
           onDragging={setDragging}
           spans={spans}
           onSpan={setSpan}
+          arrangement={arrangement}
           scales={scales}
           onScale={(id, scale) => setScales((prev) => withEntry(prev, id, scale))}
           onReorder={reorder}

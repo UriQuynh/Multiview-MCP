@@ -140,7 +140,44 @@ for (const layout of ['grid', 'focus', 'tabs', 'fit']) {
 await until('snug again', snug)
 step('other layouts still work')
 
+const arrange = async (label) => {
+  await shell.run(`document.querySelector('.arrange > button').click()`)
+  await until('panes hide behind the menu', async () => (await views()).length === 0)
+  await shell.run(`document.querySelector('.tile[aria-label^="${label}"]').click()`)
+}
+const names = { [phone]: 'phone', [wide]: 'desktop', [pixel]: 'pixel' }
+for (const label of ['Two columns', 'Three columns', 'One large', 'Four quarters', 'Left half', 'Right half', 'Top half', 'Bottom half', 'Automatic']) {
+  await arrange(label)
+  // Two columns: the third pane is one screen further down, so it is not shown.
+  if (label === 'Two columns') await until(label, async () => (await views()).length === 2 || (await views()))
+  else {
+    await until(label, snug)
+    const v = (await rects())[0]
+    await clicks(v.id, `${names[v.id]} ${label}`)
+  }
+}
+await arrange('Only this pane')
+await until('only one pane', async () => (await views()).length === 1 && (await snug()))
+await arrange('Only this pane')
+await until('all panes again', async () => (await views()).length === 3 && (await snug()))
+step('arrange menu: every choice, clicks land')
+
+const displays = await shell.run('shellApi.listDisplays()')
+const other = displays.find((d) => !d.current)
+if (other) {
+  await shell.run(`shellApi.windowAction({ display: ${other.id} })`)
+  await until('moved to the other display', async () => (await shell.run('shellApi.listDisplays()')).find((d) => d.current).id === other.id)
+  await until('snug on the other display', snug)
+  await shell.run(`shellApi.windowAction({ display: ${displays.find((d) => d.current).id} })`)
+  await until('snug back on the first display', snug)
+  step('move to another display and back')
+}
+
 if (process.env.SHOT) {
+  await arrange(process.env.ARRANGE ?? 'Automatic')
+  await until('snug for the picture', snug)
+  await new Promise((r) => setTimeout(r, 600)) // a picture taken while a pane changes size can be garbled
+  if (process.env.MENU) await shell.run(`document.querySelector('.arrange > button').click()`)
   // The shell's own screenshot has no native views: paint each pane's picture in its place.
   for (const id of [phone, wide, pixel]) {
     const { imgs } = await call('capture_screenshot', { viewport_id: id })

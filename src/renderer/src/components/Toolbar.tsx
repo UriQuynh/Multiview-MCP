@@ -20,6 +20,9 @@ interface Props {
   panelOpen: boolean
   onTogglePanel: () => void
   count: number
+  arrange: React.ReactNode
+  /** Empty space can be cut off by shrinking the window. */
+  canFitWindow: boolean
   /** Some pane has a size the user chose. */
   customSizes: boolean
   onResetSizes: () => void
@@ -48,12 +51,13 @@ export function Toolbar(p: Props) {
           <option value="tabs">Tabs</option>
         </select>
       </label>
+      {p.count > 0 && p.arrange}
       {p.layout === 'fit' && p.customSizes && (
         <button onClick={p.onResetSizes} title="Give every pane its automatic size again">
           Reset sizes
         </button>
       )}
-      {(p.layout === 'fit' || p.layout === 'tabs') && p.count > 0 && (
+      {p.canFitWindow && (
         <button onClick={p.onFitWindow} title="Shrink the app window so it wraps the panes without empty space">
           Fit window
         </button>

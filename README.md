@@ -37,6 +37,10 @@ or `%APPDATA%\multiview-mcp`).
   use the % menu next to the URL, to choose its size; the other panes share what is left. Double-click
   an edge, or pick Auto, to go back. **Fit window** shrinks the app window around the panes.
   Layout, order and sizes are remembered.
+* **Arrange ▾**: put the selected pane on the left, right, top or bottom half (the others share the other
+  half) or show only that pane; lay all panes out in two or three columns, one large + two small, or four
+  quarters; make the app window full screen, fill the screen, or move it to another display. Panes that
+  do not fit in the chosen places continue below: scroll down.
 * **Sync**: mark panes with ⇄, turn Sync on, and scrolls/clicks/navigation in the focused
   pane are replayed on the others.
 * ☾ freezes a pane to save CPU, ⚙ opens its DevTools, ✕ closes it (shift-click also wipes its login).

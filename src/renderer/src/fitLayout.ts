@@ -21,6 +21,8 @@ export interface FitRect {
   height: number
   /** Scale the device screen is really shown at. */
   scale: number
+  /** Largest scale there is room for in this place. */
+  max: number
 }
 
 export interface FitResult {
@@ -110,12 +112,60 @@ export function fitLayout(panes: FitPane[], canvas: Size): FitResult {
     right = Math.max(right, w)
     for (const i of row) {
       const width = widthAt(i, h)
-      rects.push({ id: panes[i]!.id, x, y, width, height: bodyAt(i, h) + CHROME_H, scale: scaleAt(i, h) })
+      rects.push({ id: panes[i]!.id, x, y, width, height: bodyAt(i, h) + CHROME_H, scale: scaleAt(i, h), max: limit[i]! })
       x += width + GAP
     }
     y += rowBody(row, h) + CHROME_H + GAP
   })
   return { rects, width: right, height: y - GAP }
+}
+
+export type Side = 'left' | 'right' | 'top' | 'bottom'
+export const TEMPLATES = ['cols2', 'cols3', 'main2', 'quad'] as const
+export type Template = (typeof TEMPLATES)[number]
+/** How auto-fit panes are arranged: freely, one pane on a half of the canvas, or in fixed places. */
+export type Arrangement = 'auto' | Template | { side: Side; id: string }
+
+/** x, y, width, height as fractions of the canvas, in pane order. */
+const SLOTS: Record<Template, [number, number, number, number][]> = {
+  cols2: [[0, 0, 1 / 2, 1], [1 / 2, 0, 1 / 2, 1]],
+  cols3: [[0, 0, 1 / 3, 1], [1 / 3, 0, 1 / 3, 1], [2 / 3, 0, 1 / 3, 1]],
+  main2: [[0, 0, 1 / 2, 1], [1 / 2, 0, 1 / 2, 1 / 2], [1 / 2, 1 / 2, 1 / 2, 1 / 2]],
+  quad: [[0, 0, 1 / 2, 1 / 2], [1 / 2, 0, 1 / 2, 1 / 2], [0, 1 / 2, 1 / 2, 1 / 2], [1 / 2, 1 / 2, 1 / 2, 1 / 2]]
+}
+const SIDES: Record<Side, [number, number, number, number]> = {
+  left: [0, 0, 1 / 2, 1],
+  right: [1 / 2, 0, 1 / 2, 1],
+  top: [0, 0, 1, 1 / 2],
+  bottom: [0, 1 / 2, 1, 1 / 2]
+}
+const OPPOSITE: Record<Side, Side> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }
+
+export function arrange(panes: FitPane[], canvas: Size, how: Arrangement): FitResult {
+  if (how === 'auto' || !panes.length || canvas.width < 1 || canvas.height < 1) return fitLayout(panes, canvas)
+  /** Auto-fit a group inside one place, with its panes against the middle of the canvas so they stay together. */
+  const place = (group: FitPane[], [fx, fy, fw, fh]: [number, number, number, number], page = 0): FitRect[] => {
+    const left = fx ? Math.round(fx * (canvas.width + GAP)) : 0
+    const top = fy ? Math.round(fy * (canvas.height + GAP)) : 0
+    const room = { width: Math.floor(fw * (canvas.width + GAP)) - GAP, height: Math.floor(fh * (canvas.height + GAP)) - GAP }
+    const r = fitLayout(group, room)
+    const min = Math.min(...r.rects.map((x) => x.x))
+    const middle = fx + fw / 2
+    const shift = middle < 0.49 ? room.width - r.width - min : middle > 0.51 ? -min : 0
+    return r.rects.map((x) => ({ ...x, x: x.x + left + Math.max(-min, shift), y: x.y + top + page * (canvas.height + GAP) }))
+  }
+  let rects: FitRect[]
+  if (typeof how === 'object') {
+    const pinned = panes.filter((p) => p.id === how.id)
+    const rest = panes.filter((p) => p.id !== how.id)
+    if (!pinned.length) return fitLayout(panes, canvas)
+    rects = [...place(pinned, SIDES[how.side]), ...(rest.length ? place(rest, SIDES[OPPOSITE[how.side]]) : [])]
+  } else {
+    // More panes than places: the same places again, one screen further down.
+    const slots = SLOTS[how]
+    rects = panes.flatMap((p, i) => place([p], slots[i % slots.length]!, Math.floor(i / slots.length)))
+  }
+  return { rects, width: canvas.width, height: Math.max(...rects.map((r) => r.y + r.height)) }
 }
 
 /** Largest value in [lo, hi] that passes, given that smaller values pass more easily. */
