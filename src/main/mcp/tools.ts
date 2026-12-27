@@ -130,11 +130,11 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
 
   tool(
     'create_viewport',
-    'Create an isolated browser viewport with its own storage partition (cookies, localStorage, IndexedDB, cache, service workers). Use one viewport per account.',
+    'Create an isolated browser viewport with its own storage partition (cookies, localStorage, IndexedDB, cache, service workers). Use one viewport per account. First check list_saved_viewports: a closed pane may still be signed in to the account you need.',
     {
       name: z.string().optional(),
       role: z.string().optional().describe('Role tag for parallel flows, e.g. admin / staff / customer'),
-      persistent: z.boolean().optional().describe('true (default): login survives restarts (persist:session_<uuid>). false: in-memory, wiped on destroy/exit'),
+      persistent: z.boolean().optional().describe('Leave this out for any account someone may want to use again: the login then survives closing and restarts (default true). false = temporary, the login is lost on close; only for throwaway checks'),
       start_url: z.string().optional(),
       ...deviceShape,
       proxy: proxyShape.optional(),
@@ -234,11 +234,25 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
 
   tool(
     'destroy_viewport',
-    'Close a viewport. purge=true also wipes its stored cookies/storage/cache (logs the account out for good).',
+    'Close a viewport. Its login is kept and reopen_viewport brings it back, unless it is temporary (persistent: false). purge=true wipes the login for good: only for accounts you created the pane for and nobody needs again.',
     { viewport_id: viewportId, purge: z.boolean().optional() },
     async (a) => {
       await manager.destroy(a.viewport_id, a.purge ?? false)
       return text(`destroyed ${a.viewport_id}`)
+    }
+  )
+
+  tool('list_saved_viewports', 'List closed viewports whose login is still kept (id, name, role, url). Reopen one instead of logging in again.', {}, async () => text(await manager.saved()))
+
+  tool('reopen_viewport', 'Reopen a closed viewport from list_saved_viewports, still signed in, on the page it was last on.', { viewport_id: viewportId }, async (a) => text((await manager.reopen(a.viewport_id)).summary()))
+
+  tool(
+    'keep_login',
+    'Turn a temporary viewport (persistent: false) into a saved one, so its login survives closing and restarts. The page reloads; the viewport id stays the same.',
+    { viewport_id: viewportId },
+    async (a) => {
+      const { complete } = await manager.keepLogin(a.viewport_id)
+      return text({ ...manager.get(a.viewport_id).summary(), ...(complete ? {} : { note: 'The site also uses IndexedDB, which was not copied. Check that it is still signed in.' }) })
     }
   )
 

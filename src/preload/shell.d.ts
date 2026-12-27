@@ -1,4 +1,4 @@
-import type { AppFileInfo, CellRect, DeviceFrame, DeviceKey, DeviceProfile, DeviceSummary, DeviceTargets, DisplayInfo, McpActivity, McpStatus, ProxyConfig, TouchPhase, ViewportSettings, ViewportSummary, WindowAction } from '../shared/types'
+import type { AppFileInfo, CellRect, DeviceFrame, DeviceKey, DeviceProfile, DeviceSummary, DeviceTargets, DisplayInfo, McpActivity, McpStatus, ProxyConfig, SavedViewport, TouchPhase, ViewportSettings, ViewportSummary, WindowAction } from '../shared/types'
 
 export interface CreateViewportRequest {
   name?: string
@@ -14,6 +14,13 @@ export interface ShellApi {
   listPresets(): Promise<DeviceProfile[]>
   createViewport(input: CreateViewportRequest): Promise<ViewportSummary>
   destroyViewport(id: string, purge: boolean): Promise<void>
+  /** Closed panes that can be reopened still signed in, newest first. */
+  savedViewports(): Promise<SavedViewport[]>
+  reopenViewport(id: string): Promise<ViewportSummary>
+  /** Wipes a closed pane's login for good. */
+  forgetViewport(id: string): Promise<void>
+  /** Turns a temporary pane into a saved one, still signed in. `complete` is false if the site keeps data that could not be moved. */
+  keepLogin(id: string): Promise<{ complete: boolean }>
   updateViewport(id: string, patch: Partial<ViewportSettings> & { presetId?: string }): Promise<ViewportSummary>
   navigate(id: string, url: string): Promise<void>
   history(id: string, action: 'back' | 'forward' | 'reload'): Promise<void>

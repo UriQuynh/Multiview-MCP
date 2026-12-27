@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { errorText } from '../errorText'
 import type { CellRect, DeviceProfile, DeviceSummary, ViewportSummary } from '../../../shared/types'
 import { arrange, CHROME_H, GAP, MIN_SCALE, type Arrangement, type FitPane } from '../fitLayout'
 import { DeviceCell } from './DeviceCell'
@@ -484,7 +485,11 @@ function ViewportCell({ vp, presets, frame, grip, onToggleBroadcast, bodyRef }: 
         <span className={`dot ${vp.status}`} title={vp.status} />
         <strong title={vp.partition}>{vp.settings.name}</strong>
         {vp.settings.role && <span className="tag">{vp.settings.role}</span>}
-        {!vp.settings.persistent && <span className="tag warn" title="In-memory partition: wiped on close">ephemeral</span>}
+        {!vp.settings.persistent && (
+          <button className="keep-login" title="Temporary pane: its login is lost when it closes. Click to keep it (the page reloads)." onClick={() => void api.keepLogin(vp.id).catch((err) => window.alert(errorText(err)))}>
+            Keep login
+          </button>
+        )}
         {vp.settings.proxy?.url && <span className="tag" title={vp.settings.proxy.url}>proxy</span>}
         <select
           value={d.presetId}
@@ -526,7 +531,7 @@ function ViewportCell({ vp, presets, frame, grip, onToggleBroadcast, bodyRef }: 
         </button>
         <button
           className="icon danger"
-          title="Close viewport (shift-click: also wipe its stored login)"
+          title={vp.settings.persistent ? 'Close. The login is kept: reopen it from + (shift-click: wipe the login too)' : 'Close. This temporary pane loses its login'}
           onClick={(e) => void api.destroyViewport(vp.id, e.shiftKey)}
         >
           ✕

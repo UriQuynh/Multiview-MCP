@@ -29,7 +29,7 @@ or `%APPDATA%\multiview-mcp`).
 ## Use the UI
 
 * **+ Viewport**: name, role (admin / staff / customer…), device, start URL, optional proxy,
-  persistent or in-memory session. Add as many as you need (default limit 16, see config).
+  and whether its login is kept. Add as many as you need (default limit 16, see config).
 * Change any pane's device from the drop-down in its header; the login stays.
 * **Layout**: Auto-fit (default: every pane takes the shape of its device, so there are no empty
   bars), Grid (auto or fixed columns, Fit or fixed-size zoom with scrolling), Focus + strip, or Tabs.
@@ -44,6 +44,9 @@ or `%APPDATA%\multiview-mcp`).
 * **Sync**: mark panes with ⇄, turn Sync on, and scrolls/clicks/navigation in the focused
   pane are replayed on the others.
 * ☾ freezes a pane to save CPU, ⚙ opens its DevTools, ✕ closes it (shift-click also wipes its login).
+* **Logins are kept**: a closed pane is listed at the top of **+ Viewport** and reopens still signed in, also after a
+  restart. A pane an agent opened as temporary shows **Keep login**: click it before closing. Apps on an emulator or
+  simulator keep their own logins. Agents use `list_saved_viewports`, `reopen_viewport` and `keep_login`.
 * **+ Device**: open a real Android Emulator, an iOS Simulator or an Android phone connected over USB as a pane. Click and
   drag to touch, scroll with the wheel, type with the keyboard (accents work on emulators and simulators), open a
   URL or deep link from the bar (`localhost` reaches this computer's dev server) and rotate with ⟳. No emulator window opens. Closing the pane

@@ -227,6 +227,11 @@ export function App() {
             setDialogOpen(false)
             focus(vp.id)
           }}
+          onReopen={async (id) => {
+            await api.reopenViewport(id)
+            setDialogOpen(false)
+            focus(id)
+          }}
         />
       )}
     </div>
