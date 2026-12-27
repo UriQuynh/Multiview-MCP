@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { appFileKind, installProblem, openAppFile, parseBadging, simulatorProblem } from '../../src/main/devices/appFile.ts'
 import { AccessUnitSplitter, type AccessUnit } from '../../src/main/devices/h264.ts'
 import { COMMAND, ownPasteButton, parseAxTree, strokesFor, toPanel, turnBitmap } from '../../src/main/devices/iosInput.ts'
 import { parseUiDump, toNatural } from '../../src/main/devices/androidUi.ts'
@@ -96,4 +97,26 @@ test("answers iOS's paste question only for text this app put on the clipboard",
   const buttons = [n('Button', 'Allow Paste', 57, 500, 286, 48), n('Button', "Don't Allow Paste", 57, 445, 286, 48), n('Button', 'q', 10, 590, 30, 40)]
   assert.deepEqual(ownPasteButton([n('StaticText', '“Safari” would like to paste from “CoreSimulatorBridge”', 72, 350, 256, 50), ...buttons]), [200, 524])
   assert.equal(ownPasteButton([n('StaticText', '“Safari” would like to paste from “Notes”', 72, 350, 256, 50), ...buttons]), null)
+})
+
+test('app files: tells the kinds apart and explains the ones no device can take', () => {
+  assert.deepEqual(['/a/x.APK', '/a/My App.app', '/a/x.ipa', '/a/x.zip', '/a/x.tar.gz', '/a/x.tgz'].map(appFileKind), ['apk', 'app', 'zip', 'zip', 'tar', 'tar'])
+  assert.throws(() => appFileKind('/a/x.aab'), /Google Play.*\.apk/)
+  assert.throws(() => appFileKind('/a/x.xapk'), /single \.apk/)
+  assert.throws(() => appFileKind('/a/notes.txt'), /Not an app file/)
+})
+
+test('app files: a build for real iPhones is refused, a simulator build is not', () => {
+  assert.match(simulatorProblem('Shop', ['iPhoneOS'])!, /real iPhones/)
+  assert.match(simulatorProblem('Shop', ['MacOSX'])!, /not an iPhone/)
+  assert.equal(simulatorProblem('Shop', ['iPhoneSimulator']), null)
+  assert.equal(simulatorProblem('Shop', []), null)
+})
+
+test('app files: name, id and install errors', async () => {
+  assert.deepEqual(parseBadging("package: name='vn.shop.dev' versionCode='1'\napplication-label:'Trạm \\'A\\''\napplication-label-vi:'B'\n"), { appId: 'vn.shop.dev', label: "Trạm \\'A\\'" })
+  assert.match(installProblem('adb: failed to install x.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures]'), /another key/)
+  assert.equal(installProblem('something new'), 'something new')
+  await assert.rejects(openAppFile('x.apk', null), /full path/)
+  await assert.rejects(openAppFile('/nope/x.apk', null), /not found/)
 })

@@ -140,6 +140,14 @@ export interface DeviceTarget {
   open: boolean
 }
 
+/** An .apk or iOS app the person picked, already checked to be one a device can run. */
+export interface AppFileInfo {
+  platform: DevicePlatform
+  path: string
+  /** The app's own name, e.g. "Notes". */
+  name: string
+}
+
 export interface DeviceTargets {
   targets: DeviceTarget[]
   /** Why a platform has nothing to offer, e.g. "Xcode is not installed". */
@@ -158,6 +166,8 @@ export interface DeviceSummary {
   error?: string
   /** Started by this app, so closing the pane shuts it down. */
   bootedByUs: boolean
+  /** Progress or outcome of the latest app installation. */
+  install?: { state: 'busy' | 'done' | 'failed'; text: string }
   /** Screen size in dp / points, once known. */
   screen?: { width: number; height: number }
 }
@@ -205,6 +215,7 @@ export const IPC = {
   deviceType: 'dev:type',
   devicePress: 'dev:press',
   deviceOpenUrl: 'dev:open-url',
+  pickAppFile: 'dev:pick-app',
   deviceInstall: 'dev:install',
   // main -> shell
   devicesChanged: 'dev:changed',

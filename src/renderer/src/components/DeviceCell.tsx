@@ -33,6 +33,23 @@ export function DeviceCell({ device, frame, onPicture }: Props) {
   const [note, setNote] = useState<string | null>(null)
   const { id, status } = device
 
+  // Installations may be started here, from the + Device dialog or by an agent.
+  const install = device.install
+  const installText = install?.text
+  useEffect(() => {
+    if (!installText) return
+    setNote(installText)
+    if (install?.state !== 'done') return
+    // Good news must not keep covering the top of the screen.
+    const timer = window.setTimeout(() => setNote((now) => (now === installText ? null : now)), 4000)
+    return () => clearTimeout(timer)
+  }, [installText, install?.state])
+  // Failures are reported through device.install too.
+  const installApp = (file?: File) => void api.deviceInstall(id, file).catch(() => undefined)
+  const [fileOver, setFileOver] = useState(false)
+  const base = cellProps(id, frame)
+  const hasFile = (e: React.DragEvent) => e.dataTransfer.types.includes('Files')
+
   const attempt = (p: Promise<unknown>) => void p.catch((err) => setNote(errorText(err)))
 
   // The picture runs only while this pane is mounted, i.e. on screen.
@@ -99,16 +116,34 @@ export function DeviceCell({ device, frame, onPicture }: Props) {
   }
 
   return (
-    <section className={`${cellClass(frame)} device`} {...cellProps(id, frame)}>
+    <section
+      className={`${cellClass(frame)} device ${fileOver ? 'drop-target' : ''}`}
+      {...base}
+      onDragOver={(e) => {
+        if (!hasFile(e)) return base.onDragOver(e)
+        e.preventDefault()
+        e.stopPropagation()
+        e.dataTransfer.dropEffect = 'copy'
+        setFileOver(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileOver(false)
+      }}
+      onDrop={(e) => {
+        if (!hasFile(e)) return base.onDrop(e)
+        e.preventDefault()
+        e.stopPropagation()
+        setFileOver(false)
+        const file = e.dataTransfer.files[0]
+        if (file) installApp(file)
+      }}
+    >
       <div {...headProps(id, frame)}>
         <span className={`dot ${status === 'booting' ? 'loading' : status === 'error' ? 'crashed' : 'ready'}`} title={status} />
         <strong title={id}>{device.name}</strong>
         <span className="tag">{device.platform === 'ios' ? device.os : device.physical ? `${device.os} · USB` : 'Android Emulator'}</span>
         <div className="grow" />
-        <button className="icon" title="Install an app (.apk / .app)" disabled={status !== 'ready'} onClick={() => {
-          setNote('Installing…')
-          api.deviceInstall(id).then((name) => setNote(name ? `Installed ${name}` : null), (err) => setNote(errorText(err)))
-        }}>
+        <button className="icon" title={device.platform === 'ios' ? 'Install and open an app (.app, .zip, .tar.gz, .ipa). You can also drop the file on this pane' : 'Install and open an app (.apk). You can also drop the file on this pane'} disabled={status !== 'ready' || install?.state === 'busy'} onClick={() => installApp()}>
           ⇩
         </button>
         <button className={maximized ? 'icon on' : 'icon'} title={maximized ? 'Restore grid (Esc)' : 'Enlarge this pane'} onClick={onToggleMaximize}>

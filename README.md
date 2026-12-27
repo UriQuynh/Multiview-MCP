@@ -46,11 +46,15 @@ or `%APPDATA%\multiview-mcp`).
 * ☾ freezes a pane to save CPU, ⚙ opens its DevTools, ✕ closes it (shift-click also wipes its login).
 * **+ Device**: open a real Android Emulator, an iOS Simulator or an Android phone connected over USB as a pane. Click and
   drag to touch, scroll with the wheel, type with the keyboard (accents work on emulators and simulators), open a
-  URL or deep link from the bar (`localhost` reaches this computer's dev server) and install an
-  `.apk` or simulator `.app` with ⇩, and rotate with ⟳. No emulator window opens. Closing the pane
+  URL or deep link from the bar (`localhost` reaches this computer's dev server) and rotate with ⟳. No emulator window opens. Closing the pane
   shuts the device down only if Multiview started it. Android needs the Android SDK (Android Studio)
   and at least one virtual device; iOS needs Xcode on a Mac with Apple silicon. iPhones connected
   over USB are not supported.
+* **App files**: **+ Device → Open an app file…**, then pick a device: the app is installed and started. On an
+  open device use ⇩ or drop the file on its pane (agents: `device_install_app`). Android takes `.apk` (not
+  `.aab`, which is only for Google Play). The iOS Simulator takes a simulator build as `.app`, or packed in
+  `.zip`, `.tar.gz` (what Expo EAS gives) or `.ipa`. A build for real iPhones cannot run there: Multiview says
+  so and how to make one that can.
 * **Location and camera** (side panel, per pane, refused by default): give the page a test position, and a
   test picture as its camera (for example a QR code or a portrait) or this computer's own camera. The site
   under test may save them as real data. Agents use `configure_viewport` (`location`, `camera`, `camera_image`).

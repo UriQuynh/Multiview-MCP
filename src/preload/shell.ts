@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 import { IPC, type CellRect, type DeviceFrame, type DeviceSummary, type McpActivity, type McpStatus, type ViewportSummary } from '../shared/types'
 import type { ShellApi } from './shell.d'
 
@@ -39,7 +39,8 @@ const api: ShellApi = {
   deviceType: (id, text) => ipcRenderer.invoke(IPC.deviceType, id, text),
   devicePress: (id, key) => ipcRenderer.invoke(IPC.devicePress, id, key),
   deviceOpenUrl: (id, url) => ipcRenderer.invoke(IPC.deviceOpenUrl, id, url),
-  deviceInstall: (id) => ipcRenderer.invoke(IPC.deviceInstall, id),
+  pickAppFile: () => ipcRenderer.invoke(IPC.pickAppFile),
+  deviceInstall: (id, file) => ipcRenderer.invoke(IPC.deviceInstall, id, typeof file === 'string' || !file ? file : webUtils.getPathForFile(file)),
   onDevicesChanged: (cb: (list: DeviceSummary[]) => void) => {
     const l = (_e: unknown, list: DeviceSummary[]) => cb(list)
     ipcRenderer.on(IPC.devicesChanged, l)

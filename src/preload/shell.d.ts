@@ -1,4 +1,4 @@
-import type { CellRect, DeviceFrame, DeviceKey, DeviceProfile, DeviceSummary, DeviceTargets, DisplayInfo, McpActivity, McpStatus, ProxyConfig, TouchPhase, ViewportSettings, ViewportSummary, WindowAction } from '../shared/types'
+import type { AppFileInfo, CellRect, DeviceFrame, DeviceKey, DeviceProfile, DeviceSummary, DeviceTargets, DisplayInfo, McpActivity, McpStatus, ProxyConfig, TouchPhase, ViewportSettings, ViewportSummary, WindowAction } from '../shared/types'
 
 export interface CreateViewportRequest {
   name?: string
@@ -45,8 +45,10 @@ export interface ShellApi {
   deviceType(id: string, text: string): Promise<void>
   devicePress(id: string, key: DeviceKey): Promise<void>
   deviceOpenUrl(id: string, url: string): Promise<void>
-  /** Asks for an .apk / .app; resolves with its file name, or null if cancelled. */
-  deviceInstall(id: string): Promise<string | null>
+  /** Asks for an app file; null if cancelled, an error if no device could run it. */
+  pickAppFile(): Promise<AppFileInfo | null>
+  /** Installs and starts an app: from a path, a dropped file, or (without `file`) one the person picks. Progress is in the device's `install`. */
+  deviceInstall(id: string, file?: string | File): Promise<void>
   onDevicesChanged(cb: (list: DeviceSummary[]) => void): () => void
   onDeviceFrame(cb: (id: string, frame: DeviceFrame) => void): () => void
   onViewportsChanged(cb: (list: ViewportSummary[]) => void): () => void
