@@ -31,6 +31,13 @@ export function registerDeviceTools(tool: ToolRegistrar, devices: DeviceManager)
     return text(`opened ${a.url}`)
   })
 
+  tool(
+    'device_install_app',
+    'Install an app file from this computer on an open device and start it (updates the app if it is already there). Android: .apk. iOS Simulator: a simulator build as .app, or packed in .zip, .tar.gz or .ipa; builds for real iPhones cannot run there.',
+    { device_id: deviceId, path: z.string().describe('Absolute path of the app file') },
+    async (a) => text(await devices.installApp(a.device_id, a.path))
+  )
+
   tool('get_device_ui', "List what is on the device screen (type, label, id, position, state). Tap an element at its 'tap' point with device_tap.", { device_id: deviceId }, async (a) =>
     devices.withDevice(a.device_id, async (d) => {
       const s = await d.screenSize()

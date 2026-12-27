@@ -105,6 +105,11 @@ is mounted.
   app may paste; `ownPasteButton` answers that question only when the text came from this app.
 * The package is an optional dependency (Apple silicon only). Only its addon and WebRTC framework
   are packed, outside the asar.
+* App files are checked before a device is touched (`appFile.ts`): `aapt2` reads an `.apk`'s name and id,
+  `CFBundleSupportedPlatforms` tells a simulator build from one for real iPhones. Archives are unpacked to a
+  temporary folder that is removed afterwards. `DeviceManager.installApp` installs, starts the app and reports
+  through `DeviceSummary.install`, so the pane shows the same for a person and an agent. An app is never
+  uninstalled automatically, because that would delete its data.
 * An emulator needs about 2 GB, so starting one is refused when less than 2.5 GB is available.
 
 ### How device emulation is done

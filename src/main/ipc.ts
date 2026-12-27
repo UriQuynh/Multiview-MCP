@@ -1,7 +1,8 @@
 import { clipboard, dialog, ipcMain, screen, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { IPC, type CellRect, type DeviceKey, type DisplayInfo, type McpActivity, type TouchPhase, type ViewportSettings, type WindowAction } from '../shared/types'
+import { IPC, type CellRect, type DeviceKey, type DevicePlatform, type DisplayInfo, type McpActivity, type TouchPhase, type ViewportSettings, type WindowAction } from '../shared/types'
 import type { ViewportManager, CreateViewportInput } from './viewports/ViewportManager'
 import type { DeviceManager } from './devices/DeviceManager'
+import { APP_EXTENSIONS } from './devices/appFile'
 import type { McpHost } from './mcp/McpHost'
 import { loadOrCreateToken } from './config'
 
@@ -80,19 +81,26 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, d
     IPC.deviceOpenUrl,
     guard((id: string, url: string) => devices.withDevice(id, (d) => d.openUrl(/^[a-z][\w+.-]*:\/\//i.test(url) ? url : `${/^(localhost|127\.|10\.|192\.168\.)/.test(url) ? 'http' : 'https'}://${url}`)))
   )
+  const pickApp = async (platforms: DevicePlatform[]): Promise<string | null> => {
+    const picked = await dialog.showOpenDialog(win, {
+      title: 'Open an app file',
+      properties: ['openFile'],
+      filters: [{ name: platforms.length > 1 ? 'Android and iOS apps' : platforms[0] === 'ios' ? 'iOS Simulator app' : 'Android app', extensions: [...platforms.flatMap((p) => APP_EXTENSIONS[p]), ...(platforms.includes('android') ? ['aab'] : [])] }]
+    })
+    return picked.canceled ? null : (picked.filePaths[0] ?? null)
+  }
+  ipcMain.handle(
+    IPC.pickAppFile,
+    guard(async () => {
+      const path = await pickApp(['android', 'ios'])
+      return path && devices.inspectApp(path)
+    })
+  )
   ipcMain.handle(
     IPC.deviceInstall,
-    guard(async (id: string) => {
-      const android = devices.list().find((d) => d.id === id)?.platform === 'android'
-      const picked = await dialog.showOpenDialog(win, {
-        title: 'Install an app on the device',
-        properties: ['openFile'],
-        filters: [android ? { name: 'Android app', extensions: ['apk'] } : { name: 'iOS Simulator app', extensions: ['app'] }]
-      })
-      const path = picked.filePaths[0]
-      if (picked.canceled || !path) return null
-      await devices.withDevice(id, (d) => d.install(path))
-      return path.split(/[\\/]/).pop()!
+    guard(async (id: string, given?: string) => {
+      const path = given ?? (await pickApp([devices.list().find((d) => d.id === id)?.platform ?? 'android']))
+      if (path) await devices.installApp(id, path)
     })
   )
   devices.on('changed', (list) => {

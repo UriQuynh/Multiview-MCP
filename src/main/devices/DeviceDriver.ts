@@ -41,7 +41,10 @@ export interface DeviceDriver {
   type(text: string): Promise<void>
   press(key: DeviceKey): Promise<void>
   openUrl(url: string): Promise<void>
+  /** `path`: an .apk, or a simulator .app. Updates the app if it is already there. */
   install(path: string): Promise<void>
+  /** Starts an installed app afresh, by package name / bundle id. */
+  launch(appId: string): Promise<void>
   /** PNG at full resolution. */
   screenshot(): Promise<Buffer>
   uiNodes(): Promise<UiNode[]>

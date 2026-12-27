@@ -277,6 +277,10 @@ export class IosDriver implements DeviceDriver {
   }
 
   async install(path: string): Promise<void> {
-    await run(XCRUN, ['simctl', 'install', this.udid, path], { timeoutMs: 180_000 })
+    await run(XCRUN, ['simctl', 'install', this.udid, path], { timeoutMs: 300_000 })
+  }
+
+  async launch(appId: string): Promise<void> {
+    await simctl(['launch', '--terminate-running-process', this.udid, appId], { timeoutMs: 90_000 })
   }
 }

@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events'
-import type { DeviceFrame, DeviceSummary, DeviceTarget, DeviceTargets } from '../../shared/types'
+import type { AppFileInfo, DeviceFrame, DeviceSummary, DeviceTarget, DeviceTargets } from '../../shared/types'
 import { KeyedSerialQueue } from '../util/serial'
 import { availableMemoryMB } from '../viewports/ResourceGuard'
 import { AndroidDriver, findAndroidSdk, listAndroidTargets } from './AndroidDriver'
+import { installProblem, openAppFile } from './appFile'
 import { IosDriver, iosProblem, listIosTargets } from './IosDriver'
 import type { DeviceDriver } from './DeviceDriver'
 
@@ -135,6 +136,46 @@ export class DeviceManager extends EventEmitter {
     const dev = this.get(id)
     await dev.started
     return this.queue.run(id, () => fn(dev.driver))
+  }
+
+  /** Checks an app file without installing it, so the person can pick a device for it. */
+  async inspectApp(path: string): Promise<AppFileInfo> {
+    const app = await openAppFile(path, findAndroidSdk())
+    await app.cleanup()
+    return { platform: app.platform, path, name: app.name }
+  }
+
+  /** Installs an app file and starts the app. The pane shows how it goes, whoever asked for it. */
+  async installApp(id: string, path: string): Promise<{ name: string; app_id?: string; opened: boolean; note?: string }> {
+    const dev = this.get(id)
+    const tell = (state: NonNullable<DeviceSummary['install']>['state'], text: string) => {
+      dev.summary.install = { state, text }
+      if (this.devices.get(id) === dev) this.changed()
+    }
+    try {
+      tell('busy', dev.summary.status === 'ready' ? 'Checking the app file…' : 'The app will be installed when the device is ready…')
+      const app = await openAppFile(path, findAndroidSdk())
+      try {
+        if (app.platform !== dev.target.platform) {
+          throw new Error(app.platform === 'ios' ? `"${app.name}" is an iOS app. Open an iPhone or iPad simulator for it.` : `"${app.name}" is an Android app. Open an Android device for it.`)
+        }
+        return await this.withDevice(id, async (d) => {
+          tell('busy', `Installing ${app.name}…`)
+          await d.install(app.installPath).catch((err: Error) => {
+            throw new Error(installProblem(err.message))
+          })
+          const failure = app.appId ? await d.launch(app.appId).then(() => null, (err: Error) => err.message) : 'its id could not be read (Android build-tools are missing)'
+          const note = failure ? `Installed ${app.name}, but could not start it: ${failure}. Open it from the device's app list.` : undefined
+          tell(note ? 'failed' : 'done', note ?? `Installed and opened ${app.name}`)
+          return { name: app.name, app_id: app.appId, opened: !failure, note }
+        })
+      } finally {
+        await app.cleanup()
+      }
+    } catch (err) {
+      tell('failed', (err as Error).message)
+      throw err
+    }
   }
 
   /** Live finger and keys from the pane: no queue, so a drag is never held up by an agent. */

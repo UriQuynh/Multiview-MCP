@@ -517,7 +517,16 @@ export class AndroidDriver implements DeviceDriver {
   }
 
   async install(path: string): Promise<void> {
-    await this.adb(['install', '-r', path], 180_000)
+    // -t: debug builds straight from Android Studio are marked "test only".
+    await this.adb(['install', '-r', '-t', path], 300_000)
+  }
+
+  async launch(appId: string): Promise<void> {
+    const found = await this.sh(`cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER ${q(appId)}`)
+    const activity = found.trim().split(/\r?\n/).pop()!
+    if (!activity.startsWith(`${appId}/`)) throw new Error('the app has no screen to open')
+    const out = await this.sh(`am start -S -n ${q(activity)}`, 60_000)
+    if (/^Error/m.test(out)) throw new Error(out.trim().split('\n').pop())
   }
 }
 

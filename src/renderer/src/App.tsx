@@ -209,8 +209,10 @@ export function App() {
       {deviceDialogOpen && (
         <AddDeviceDialog
           onCancel={() => setDeviceDialogOpen(false)}
-          onOpen={async (id) => {
+          onOpen={async (id, app) => {
             await api.openDevice(id)
+            // Runs on once the device is ready; its pane shows the progress.
+            if (app) void api.deviceInstall(id, app.path).catch(() => undefined)
             setDeviceDialogOpen(false)
             focus(id)
           }}
