@@ -72,6 +72,10 @@ export const paths = {
   get credentials() {
     return join(app.getPath('userData'), 'credentials.json')
   },
+  /** Session-only cookies and sessionStorage of persistent panes (encrypted via safeStorage). */
+  get logins() {
+    return join(app.getPath('userData'), 'logins.json')
+  },
   get token() {
     return join(app.getPath('userData'), 'mcp-token.json')
   },

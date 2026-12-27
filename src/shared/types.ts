@@ -73,6 +73,17 @@ export interface ViewportSettings {
   role?: string
 }
 
+/** A closed pane whose login is still on this computer. */
+export interface SavedViewport {
+  id: string
+  name: string
+  role?: string
+  /** Page it reopens on. */
+  url: string
+  device: string
+  closedAt: string
+}
+
 export type ViewportStatus = 'loading' | 'ready' | 'sleeping' | 'crashed'
 
 export interface ViewportSummary {
@@ -188,6 +199,10 @@ export const IPC = {
   listViewports: 'vp:list',
   createViewport: 'vp:create',
   destroyViewport: 'vp:destroy',
+  savedViewports: 'vp:saved',
+  reopenViewport: 'vp:reopen',
+  forgetViewport: 'vp:forget',
+  keepLogin: 'vp:keep-login',
   updateViewport: 'vp:update',
   navigate: 'vp:navigate',
   history: 'vp:history',

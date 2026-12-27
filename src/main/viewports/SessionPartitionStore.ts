@@ -9,6 +9,8 @@ export interface StoredProfile {
   /** Encrypted with the OS keychain (safeStorage) when available. */
   proxyPasswordEnc?: string
   createdAt: string
+  /** Set while its pane is closed. The login stays on disk and can be reopened. */
+  closedAt?: string
 }
 
 interface StoreFile {
@@ -39,7 +41,8 @@ export class SessionPartitionStore {
   }
 
   async load(): Promise<StoredProfile[]> {
-    this.cache = await this.file.read()
+    // Later calls must see changes that are still on their way to disk.
+    this.cache ??= await this.file.read()
     return this.cache.profiles.map((p) => this.decrypt(p))
   }
 
@@ -59,13 +62,23 @@ export class SessionPartitionStore {
     await this.file.write(data)
   }
 
-  async remove(id: string, purge: boolean): Promise<void> {
+  /** The pane was closed: keep the profile, but do not reopen it at the next start. */
+  async close(id: string): Promise<void> {
+    const data = this.cache ?? (await this.file.read())
+    const found = data.profiles.find((p) => p.id === id)
+    if (found) found.closedAt = new Date().toISOString()
+    this.cache = data
+    await this.file.write(data)
+  }
+
+  /** Forget a profile and wipe its login. */
+  async remove(id: string): Promise<void> {
     const data = this.cache ?? (await this.file.read())
     const found = data.profiles.find((p) => p.id === id)
     data.profiles = data.profiles.filter((p) => p.id !== id)
     this.cache = data
     await this.file.write(data)
-    if (purge && found) {
+    if (found) {
       // Wipe the partition's storage. The empty directory is left for Chromium to reuse:
       // deleting it while the BrowserContext is alive corrupts LevelDB.
       const s = session.fromPartition(found.partition)

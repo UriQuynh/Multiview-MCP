@@ -1,14 +1,18 @@
-import { useState } from 'react'
-import type { DeviceProfile } from '../../../shared/types'
+import { useEffect, useState } from 'react'
+import type { DeviceProfile, SavedViewport } from '../../../shared/types'
+import { errorText } from '../errorText'
 import type { CreateViewportRequest } from '../../../preload/shell.d'
+
+const api = window.shellApi
 
 interface Props {
   presets: DeviceProfile[]
   onCancel: () => void
   onCreate: (req: CreateViewportRequest) => Promise<void>
+  onReopen: (id: string) => Promise<void>
 }
 
-export function AddViewportDialog({ presets, onCancel, onCreate }: Props) {
+export function AddViewportDialog({ presets, onCancel, onCreate, onReopen }: Props) {
   const [name, setName] = useState('')
   const [role, setRole] = useState('')
   const [presetId, setPresetId] = useState(presets[0]?.presetId ?? 'iphone-15-pro')
@@ -20,12 +24,31 @@ export function AddViewportDialog({ presets, onCancel, onCreate }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const [saved, setSaved] = useState<SavedViewport[]>([])
+
+  useEffect(() => void api.savedViewports().then(setSaved, () => undefined), [])
+
+  const act = async (job: () => Promise<void>) => {
     setBusy(true)
     setError(null)
     try {
-      await onCreate({
+      await job()
+    } catch (err) {
+      setError(errorText(err))
+    }
+    setBusy(false)
+  }
+  const forget = (s: SavedViewport) => {
+    if (window.confirm(`Wipe the saved login of "${s.name}"? This cannot be undone.`)) void act(async () => {
+      await api.forgetViewport(s.id)
+      setSaved(await api.savedViewports())
+    })
+  }
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await act(() =>
+      onCreate({
         name: name || undefined,
         role: role || undefined,
         presetId,
@@ -33,17 +56,33 @@ export function AddViewportDialog({ presets, onCancel, onCreate }: Props) {
         startUrl: startUrl ? (/^[a-z]+:/i.test(startUrl) ? startUrl : `https://${startUrl}`) : undefined,
         proxy: proxy ? { url: proxy, username: proxyUser || undefined, password: proxyPass || undefined } : null
       })
-    } catch (err) {
-      setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err))
-    } finally {
-      setBusy(false)
-    }
+    )
   }
 
   const groups = ['mobile', 'tablet', 'desktop'] as const
   return (
     <div className="modal-backdrop" onMouseDown={onCancel}>
       <form className="modal" onMouseDown={(e) => e.stopPropagation()} onSubmit={submit}>
+        {saved.length > 0 && (
+          <div className="device-list saved-list">
+            <h3>Reopen, still signed in</h3>
+            <div>
+              {saved.map((s) => (
+                <div key={s.id} className="row">
+                  <button type="button" disabled={busy} title={s.url} onClick={() => void act(() => onReopen(s.id))}>
+                    <strong>{s.name}</strong>
+                    <span className="muted small">{s.url.replace(/^https?:\/\//, '').split(/[/?#]/)[0]}</span>
+                    <span className="grow" />
+                    <span className="muted small">{new Date(s.closedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>
+                  </button>
+                  <button type="button" className="icon danger" disabled={busy} title="Wipe this saved login" onClick={() => forget(s)}>
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <h2>New viewport</h2>
         <p className="muted">Gets its own storage partition: cookies, localStorage, IndexedDB, cache and service workers are never shared.</p>
         <div className="form-grid">
@@ -91,7 +130,7 @@ export function AddViewportDialog({ presets, onCancel, onCreate }: Props) {
           </div>
           <label className="check">
             <input type="checkbox" checked={persistent} onChange={(e) => setPersistent(e.target.checked)} />
-            Keep login after restart (persistent partition)
+            Keep the login after closing or restarting
           </label>
         </div>
         {error && <div className="error">{error}</div>}

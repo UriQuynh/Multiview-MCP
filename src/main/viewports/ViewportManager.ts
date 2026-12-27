@@ -2,10 +2,11 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { ipcMain, type BrowserWindow } from 'electron'
 import { Viewport, isAllowedUrl } from './Viewport'
-import { SessionPartitionStore } from './SessionPartitionStore'
+import { SessionPartitionStore, type StoredProfile } from './SessionPartitionStore'
+import type { LoginState, LoginStateStore } from './loginState'
 import { ResourceGuard } from './ResourceGuard'
 import { KeyedSerialQueue } from '../util/serial'
-import { IPC, type BroadcastEvent, type CellRect, type DeviceProfile, type ViewportSettings, type ViewportSummary } from '../../shared/types'
+import { IPC, type BroadcastEvent, type CellRect, type DeviceProfile, type SavedViewport, type ViewportSettings, type ViewportSummary } from '../../shared/types'
 import { buildPresets, DEFAULT_PRESET_ID } from '../../shared/devicePresets'
 import type { AppConfig } from '../config'
 
@@ -46,6 +47,7 @@ export class ViewportManager extends EventEmitter {
   constructor(
     private readonly window: BrowserWindow,
     private readonly store: SessionPartitionStore,
+    private readonly logins: LoginStateStore,
     private readonly cfg: AppConfig,
     private readonly viewportPreload: string
   ) {
@@ -97,10 +99,11 @@ export class ViewportManager extends EventEmitter {
 
   /** Serialise work per viewport; wake it first and mark it active. */
   withViewport<T>(id: string, fn: (vp: Viewport) => Promise<T>): Promise<T> {
-    const vp = this.get(id)
+    this.get(id)
     const dbg = (m: string) => process.env.MULTIVIEW_DEBUG && console.error(`[queue ${id.slice(0, 8)}] ${m}`)
     dbg('enqueue')
     return this.queue.run(id, async () => {
+      const vp = this.get(id) // keepLogin may have rebuilt it meanwhile
       dbg('start')
       vp.touch()
       await vp.wake()
@@ -115,7 +118,7 @@ export class ViewportManager extends EventEmitter {
 
   // ---------------------------------------------------------------- lifecycle
 
-  async create(input: CreateViewportInput, existing?: { id: string; partition: string }): Promise<Viewport> {
+  async create(input: CreateViewportInput, existing?: { id: string; partition: string; login?: LoginState | null }): Promise<Viewport> {
     this.guard.admit(this.viewports.size)
     const id = existing?.id ?? randomUUID()
     const persistent = input.persistent ?? true
@@ -151,14 +154,14 @@ export class ViewportManager extends EventEmitter {
     vp.wc.on('dom-ready', () => this.refreshMirror())
     vp.wc.on('did-navigate', (_e, url) => {
       // Persistent profiles reopen where they were left.
-      if (vp.settings.persistent && /^https?:/.test(url)) {
+      if (vp.settings.persistent && this.viewports.get(vp.id) === vp && /^https?:/.test(url)) {
         vp.settings.startUrl = url
         void this.store.upsert(vp.id, vp.partition, vp.settings)
       }
       if (this.mirroring && vp.broadcastGroup && vp.id === this.focusedId) this.onMirrorEvent(vp.wc.id, { kind: 'navigate', url })
     })
     try {
-      await vp.init()
+      await vp.init(existing?.login)
     } catch (err) {
       this.viewports.delete(id)
       this.order = this.order.filter((x) => x !== id)
@@ -173,14 +176,21 @@ export class ViewportManager extends EventEmitter {
   }
 
   async destroy(id: string, purge = false): Promise<void> {
-    const vp = this.get(id)
-    await this.queue.run(id, async () => {
+    this.get(id)
+    const vp = await this.queue.run(id, async () => {
+      const vp = this.get(id)
       if (purge) await vp.clearData().catch(() => undefined)
+      else await this.saveLogin(vp)
       vp.dispose()
+      return vp
     })
     this.viewports.delete(id)
     this.order = this.order.filter((x) => x !== id)
-    if (vp.settings.persistent) await this.store.remove(id, purge)
+    if (vp.settings.persistent) {
+      // A pane that never showed a site has nothing to come back to.
+      if (purge || !vp.settings.startUrl) await this.wipe(id)
+      else await this.store.close(id)
+    }
     if (this.focusedId === id) this.focusedId = this.order[0] ?? null
     this.guard.applyFrameRates()
     this.changed()
@@ -194,10 +204,79 @@ export class ViewportManager extends EventEmitter {
     })
   }
 
+  private async wipe(id: string): Promise<void> {
+    await this.logins.delete(id)
+    await this.store.remove(id)
+  }
+
+  /** Closed panes whose login is kept, newest first. */
+  async saved(): Promise<SavedViewport[]> {
+    return (await this.store.load())
+      .filter((p) => p.closedAt && !this.viewports.has(p.id))
+      .map((p) => ({ id: p.id, name: p.settings.name, role: p.settings.role, url: p.settings.startUrl ?? '', device: p.settings.device.label, closedAt: p.closedAt! }))
+      .sort((a, b) => b.closedAt.localeCompare(a.closedAt))
+  }
+
+  private async closedProfile(id: string): Promise<StoredProfile> {
+    const p = (await this.store.load()).find((x) => x.id === id && x.closedAt)
+    if (!p || this.viewports.has(id)) throw new Error(`No closed viewport "${id}". See list_saved_viewports.`)
+    return p
+  }
+
+  private async openProfile(p: StoredProfile): Promise<Viewport> {
+    return this.create({ ...p.settings, deviceProfile: p.settings.device }, { id: p.id, partition: p.partition, login: await this.logins.get(p.id) })
+  }
+
+  async reopen(id: string): Promise<Viewport> {
+    return this.openProfile(await this.closedProfile(id))
+  }
+
+  async forget(id: string): Promise<void> {
+    await this.closedProfile(id)
+    await this.wipe(id)
+  }
+
+  /**
+   * Turn an in-memory pane into a persistent one. Chromium cannot change a session's
+   * partition, so the pane is rebuilt on a new one with the same id and the login copied.
+   */
+  async keepLogin(id: string): Promise<{ complete: boolean }> {
+    return this.withViewport(id, async (vp) => {
+      if (vp.settings.persistent) return { complete: true }
+      const { state, databases } = await vp.readLogin(true)
+      const url = vp.wc.getURL()
+      const at = this.order.indexOf(id)
+      const { broadcastGroup } = vp
+      this.guard.admit(this.viewports.size - 1)
+      vp.dispose()
+      this.viewports.delete(id)
+      this.order = this.order.filter((x) => x !== id)
+      const next = await this.create(
+        { ...vp.settings, deviceProfile: vp.settings.device, persistent: true, startUrl: /^https?:/.test(url) ? url : vp.settings.startUrl },
+        { id, partition: SessionPartitionStore.partitionFor(id, true), login: state }
+      )
+      next.broadcastGroup = broadcastGroup
+      this.order = this.order.filter((x) => x !== id)
+      this.order.splice(at, 0, id)
+      this.changed()
+      return { complete: databases === 0 }
+    })
+  }
+
+  private async saveLogin(vp: Viewport): Promise<void> {
+    if (!vp.settings.persistent) return
+    await vp.flush()
+    const { state } = await vp.readLogin()
+    // The page could not answer: keep the page storage saved earlier.
+    if (!state.page) state.page = (await this.logins.get(vp.id))?.page
+    await this.logins.save(vp.id, state)
+  }
+
   async restorePersisted(): Promise<void> {
     for (const p of await this.store.load()) {
+      if (p.closedAt) continue
       try {
-        await this.create({ ...p.settings, deviceProfile: p.settings.device }, { id: p.id, partition: p.partition })
+        await this.openProfile(p)
       } catch (err) {
         console.error(`[viewports] could not restore ${p.id}:`, err)
       }
@@ -205,7 +284,7 @@ export class ViewportManager extends EventEmitter {
   }
 
   async flushAll(): Promise<void> {
-    await Promise.all(this.all().map((v) => v.flush()))
+    await Promise.all(this.all().map((v) => this.saveLogin(v).catch((err) => console.error(`[viewports] could not save the login of ${v.id}:`, err))))
   }
 
   disposeAll(): void {

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { loadConfig, loadOrCreateToken, paths } from './config'
 import { CredentialStore } from './credentials/CredentialStore'
+import { LoginStateStore } from './viewports/loginState'
 import { SessionPartitionStore } from './viewports/SessionPartitionStore'
 import { ViewportManager } from './viewports/ViewportManager'
 import { ParallelFlowRunner } from './viewports/ParallelFlowRunner'
@@ -94,7 +95,7 @@ async function main(): Promise<void> {
   win.webContents.on('will-navigate', (e) => e.preventDefault())
 
   const store = new SessionPartitionStore(paths.profiles)
-  manager = new ViewportManager(win, store, cfg, join(__dirname, '../preload/viewport.js'))
+  manager = new ViewportManager(win, store, new LoginStateStore(paths.logins), cfg, join(__dirname, '../preload/viewport.js'))
   const flows = new ParallelFlowRunner(manager, { allowEvaluate: cfg.mcp.allowEvaluate })
 
   const devices = new DeviceManager()

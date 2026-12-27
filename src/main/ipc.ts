@@ -23,6 +23,10 @@ export function registerShellIpc(win: BrowserWindow, manager: ViewportManager, d
   ipcMain.handle(IPC.listPresets, guard(() => manager.presets))
   ipcMain.handle(IPC.createViewport, guard(async (input: CreateViewportInput) => (await manager.create(input)).summary()))
   ipcMain.handle(IPC.destroyViewport, guard((id: string, purge: boolean) => manager.destroy(id, purge)))
+  ipcMain.handle(IPC.savedViewports, guard(() => manager.saved()))
+  ipcMain.handle(IPC.reopenViewport, guard(async (id: string) => (await manager.reopen(id)).summary()))
+  ipcMain.handle(IPC.forgetViewport, guard((id: string) => manager.forget(id)))
+  ipcMain.handle(IPC.keepLogin, guard((id: string) => manager.keepLogin(id)))
   ipcMain.handle(
     IPC.updateViewport,
     guard(async (id: string, patch: Partial<ViewportSettings> & { presetId?: string }) => {

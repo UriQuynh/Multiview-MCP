@@ -6,6 +6,7 @@ import { Cdp } from './Cdp'
 import { RingBuffer } from '../util/ringBuffer'
 import { sleep, withTimeout } from '../util/serial'
 import { paths } from '../config'
+import { pageStorageScript, READ_PAGE_STORAGE, restoreCookies, type LoginState } from './loginState'
 import { cameraScript, loadCameraImage } from './testCamera'
 
 export interface ConsoleEntry {
@@ -271,7 +272,7 @@ export class Viewport {
   }
 
   /** Called once after construction (async part of setup). */
-  async init(): Promise<void> {
+  async init(login: LoginState | null = null): Promise<void> {
     const dbg = (m: string) => process.env.MULTIVIEW_DEBUG && console.error(`[vp ${this.id.slice(0, 8)}] ${m}`)
     // CDP commands block until a renderer exists, so commit a blank document first.
     // Overrides are applied before the real start URL loads, so the page never sees defaults.
@@ -298,6 +299,7 @@ export class Viewport {
     })
     dbg('emulation')
     this.applyEmulation(true)
+    if (login) await this.restoreLogin(login)
     dbg('load start url')
     const start = this.settings.startUrl
     if (start && isAllowedUrl(start)) void this.wc.loadURL(start).catch(() => undefined)
@@ -583,6 +585,36 @@ export class Viewport {
     await this.session.clearHostResolverCache()
     this.console.clear()
     this.network.clear()
+  }
+
+  private async restoreLogin(login: LoginState): Promise<void> {
+    await restoreCookies(this.session, login.cookies)
+    if (!login.page) return
+    const { origin } = login.page
+    const { identifier } = await this.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: pageStorageScript(login.page) })
+    // Once only: signing out later must not bring the old login back.
+    const loaded = () => {
+      if (!this.wc.getURL().startsWith(`${origin}/`)) return
+      this.wc.off('dom-ready', loaded)
+      void this.cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => undefined)
+    }
+    this.wc.on('dom-ready', loaded)
+  }
+
+  /** `everything` = for a move to another partition; otherwise only what Chromium drops at exit. */
+  async readLogin(everything = false): Promise<{ state: LoginState; databases: number }> {
+    const cookies = await this.session.cookies.get(everything ? {} : { session: true })
+    let state: LoginState = { cookies }
+    let databases = 0
+    // Only a loaded page can answer: not a frozen, crashed or blank one.
+    if (/^https?:/.test(this.wc.getURL())) {
+      const page = this.status !== 'ready' ? null : await withTimeout(this.wc.executeJavaScript(READ_PAGE_STORAGE), 2000, 'Reading page storage').catch(() => null)
+      if (page) {
+        state = { cookies, page: { origin: page.origin, session: page.session, ...(everything ? { local: page.local } : {}) } }
+        databases = page.databases
+      } else if (everything) throw new Error('The page did not answer, so its login could not be copied. Wait until it has loaded and try again.')
+    }
+    return { state, databases }
   }
 
   /** Force cookies + DOM storage to disk (Chromium otherwise flushes lazily, ~30 s). */

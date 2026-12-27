@@ -54,7 +54,8 @@ flowchart LR
 | Viewport | `src/main/viewports/Viewport.ts` | One `WebContentsView` + one `Session` (partition) + one CDP client. Applies proxy/UA/headers at the session layer, device metrics, touch, Client Hints, timezone, locale, CPU throttling via CDP. Collects console + network errors into ring buffers. Sleep/wake. |
 | Cdp | `src/main/viewports/Cdp.ts` | Wrapper over `webContents.debugger` with a hard timeout on every command. No remote-debugging port is opened. |
 | automation | `src/main/viewports/automation.ts` | click / fill / press_key / scroll / upload / query_dom / accessibility tree / wait_for / screenshots. Auto-waits for elements and actionability (visible, enabled, not covered). Taps on touch devices, mouse on desktop. |
-| SessionPartitionStore | `src/main/viewports/SessionPartitionStore.ts` | Persists persistent profiles (id, partition, settings) atomically; proxy passwords are encrypted with the OS keychain (`safeStorage`). |
+| SessionPartitionStore | `src/main/viewports/SessionPartitionStore.ts` | Persists persistent profiles (id, partition, settings, `closedAt` once the pane is closed) atomically; proxy passwords are encrypted with the OS keychain (`safeStorage`). |
+| LoginStateStore | `src/main/viewports/loginState.ts` | Session-only cookies and sessionStorage of persistent panes, which Chromium drops at exit. In `logins.json`, encrypted with `safeStorage` (not written at all without it). |
 | ResourceGuard | `src/main/viewports/ResourceGuard.ts` | Admission control (max viewports, minimum free RAM), 60 fps only for the focused pane, auto-freeze of hidden idle panes, per-process memory metrics, periodic cookie flush. |
 | ParallelFlowRunner | `src/main/viewports/ParallelFlowRunner.ts` | `execute_parallel_flow`: one lane per account, steps in order, lanes in parallel, named barriers between lanes, fail-fast barrier breaking. |
 | McpHost | `src/main/mcp/McpHost.ts` | Transports, auth, DNS-rebinding protection, port fallback, session sweeping, discovery file. One `McpServer` per MCP session, all sharing the manager. |
@@ -197,7 +198,7 @@ Example client configs:
 
 | Group | Tools |
 |---|---|
-| Sessions | `create_viewport`, `destroy_viewport` (opt. `purge`), `list_viewports`, `list_device_presets`, `set_device_preset` (preset or custom W×H/DPR/touch/UA), `assign_proxy`, `configure_viewport` (headers, timezone, locale, CPU throttle, name, role), `clear_session_data` |
+| Sessions | `create_viewport`, `destroy_viewport` (keeps the login unless `purge`), `list_saved_viewports`, `reopen_viewport`, `keep_login` (temporary pane to saved pane, same id), `list_viewports`, `list_device_presets`, `set_device_preset` (preset or custom W×H/DPR/touch/UA), `assign_proxy`, `configure_viewport` (headers, timezone, locale, CPU throttle, name, role), `clear_session_data` |
 | Navigation & input | `navigate` (url / back / forward / reload, wait for none, domcontentloaded, load, networkidle), `click`, `fill`, `press_key`, `scroll`, `upload_file`, `wait_for`, `evaluate_script` (can be disabled). `navigate`, `click`, `fill` and `press_key` take `snapshot: true` to return url, title and the accessibility tree after the action (one call instead of two) |
 | Logins | `save_credential`, `list_credentials`, `delete_credential` (named logins in `credentials.json`, passwords encrypted with Electron safeStorage and never returned), `login_viewport` (auto-detects username/password/submit, handles two-step forms, waits for success), `create_viewport(credential=...)` logs the new pane in right away |
 | Inspection | `capture_screenshot` (one, several, or all panes for grid comparison), `get_accessibility_tree` (with `[ref=N]` handles), `query_dom`, `get_console_logs`, `get_network_errors` |
