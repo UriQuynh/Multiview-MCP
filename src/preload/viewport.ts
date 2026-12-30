@@ -2,12 +2,16 @@
  * Preload injected into every viewport (isolated world: the page cannot see or
  * tamper with it, and it adds no globals to the page's fingerprint).
  *
- * Its only job is sync mode: when main marks this pane as the broadcast LEADER, it
+ * It opens <select> lists in the right place (see selectMenu.ts), and it serves sync mode:
+ * when main marks this pane as the broadcast LEADER, it
  * reports trusted user scrolls/clicks so main can replay them on follower panes.
- * It is inert otherwise.
+ * Sync mode is inert otherwise.
  */
 import { ipcRenderer } from 'electron'
 import type { BroadcastEvent } from '../shared/types'
+import { installSelectMenu } from './selectMenu'
+
+installSelectMenu()
 
 const MIRROR_EVENT = 'mirror:event'
 const MIRROR_ENABLE = 'mirror:enable'

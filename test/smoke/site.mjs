@@ -20,6 +20,14 @@ createServer((req, res) => {
     }); return
   }
   if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(page(cookie && decodeURIComponent(cookie))) }
+  if (req.url.startsWith('/select')) {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    return res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;height:100vh;position:relative">
+<select id="s" style="position:absolute;left:55%;top:70%;font-size:16px;height:40px"><option>50 / trang<option>100 / trang<option>200 / trang</select>
+<select id="g"><optgroup label="A & B"><option value="a">a<option value="b" disabled>b</optgroup><hr><option value="c">c</select>
+<select id="own" onmousedown="event.preventDefault()"><option>custom</select><select id="off" disabled><option>off</select>
+<script>window.ev = []; for (const t of ['input', 'change']) addEventListener(t, (e) => ev.push(t + ':' + e.target.value))</script></body></html>`)
+  }
   if (req.url === '/headers') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(req.headers)) }
   res.writeHead(404); res.end('nope')
 }).listen(5055, '127.0.0.1', () => console.log('site on 5055'))
