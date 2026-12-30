@@ -1,7 +1,7 @@
-import { BrowserWindow, systemPreferences, WebContentsView, session as electronSession, type Session, type WebContents } from 'electron'
+import { BrowserWindow, Menu, systemPreferences, WebContentsView, session as electronSession, type Session, type WebContents } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { CellRect, DeviceProfile, ViewportSettings, ViewportStatus, ViewportSummary } from '../../shared/types'
+import type { CellRect, DeviceProfile, SelectMenuRequest, ViewportSettings, ViewportStatus, ViewportSummary } from '../../shared/types'
 import { Cdp } from './Cdp'
 import { RingBuffer } from '../util/ringBuffer'
 import { sleep, withTimeout } from '../util/serial'
@@ -33,6 +33,8 @@ export interface NetworkErrorEntry {
 export type WaitUntil = 'none' | 'domcontentloaded' | 'load' | 'networkidle'
 
 const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen', 'pointerLock'])
+/** Height of one row in a macOS menu. */
+const MENU_ITEM_HEIGHT = 24
 const ALLOWED_NAV_SCHEMES = new Set(['http:', 'https:', 'about:'])
 
 export interface ViewportDeps {
@@ -196,6 +198,7 @@ export class Viewport {
     wc.on('did-stop-loading', () => this.setStatus(this.status === 'sleeping' ? 'sleeping' : 'ready'))
     wc.on('page-title-updated', () => this.deps.onChange())
     wc.on('did-navigate', () => {
+      this.closeSelectMenu()
       void this.applyRuntimeOverrides()
       this.refit()
       this.deps.onChange()
@@ -485,6 +488,54 @@ export class Viewport {
     return this.appliedScale > 0 ? this.appliedScale : 1
   }
 
+  // ---------------------------------------------------------------- <select> lists
+
+  private selectMenu: Menu | null = null
+
+  /** Shows a page's <select> options over the control; resolves with the chosen index or null. */
+  openSelectMenu(req: SelectMenuRequest): Promise<number | null> {
+    this.closeSelectMenu()
+    if (this.disposed || !this.visible || !req.items.length) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      let chosen: number | null = null
+      const text = (s: string) => s.replace(/\s+/g, ' ').trim().replace(/&/g, '&&')
+      const menu = Menu.buildFromTemplate(
+        req.items.map((it) => {
+          if (it.kind === 'separator') return { type: 'separator' as const }
+          if (it.kind === 'group') return { label: text(it.label), enabled: false }
+          return {
+            label: (it.indent ? '    ' : '') + text(it.label),
+            type: 'checkbox' as const,
+            checked: it.index === req.selected,
+            enabled: !it.disabled,
+            click: () => (chosen = it.index)
+          }
+        })
+      )
+      this.selectMenu = menu
+      const b = this.view.getBounds()
+      const k = this.inputScale
+      const current = req.items.findIndex((it) => it.kind === 'option' && it.index === req.selected)
+      menu.popup({
+        window: this.deps.window,
+        x: Math.round(b.x + req.x * k),
+        y: Math.round(b.y + (req.y + req.height / 2) * k) - MENU_ITEM_HEIGHT / 2,
+        // Like Chrome on macOS: the current option lies over the control.
+        positioningItem: Math.max(0, current),
+        callback: () => {
+          if (this.selectMenu === menu) this.selectMenu = null
+          // `click` arrives after the menu has closed.
+          setTimeout(() => resolve(chosen), 50)
+        }
+      })
+    })
+  }
+
+  private closeSelectMenu(): void {
+    this.selectMenu?.closePopup(this.deps.window)
+    this.selectMenu = null
+  }
+
   setFrameRate(fps: number): void {
     if (!this.wc.isDestroyed()) this.wc.setFrameRate(fps)
   }
@@ -643,6 +694,7 @@ export class Viewport {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.closeSelectMenu()
     this.cdp.detach()
     try {
       this.deps.window.contentView.removeChildView(this.view)

@@ -74,6 +74,7 @@ Status key: ✅ handled in code and checked in the smoke test · ☑️ handled 
 | F3 | Shell zoom (Ctrl +/-) misplaces panes | The preload multiplies rects by the shell zoom factor. | ☑️ |
 | F5 | A pane zoomed larger than the canvas could never be shown (see F2) | Auto-fit caps every size at the canvas. Panes that do not fit together scroll. | ✅ |
 | F4 | Mobile page wider than the device (overflowing content) | Same as real Chrome on Android: the page zooms out, so `innerWidth` can exceed the device width while `documentElement.clientWidth` stays at the device width. Fix the page, or test with `clientWidth`. | ⚠️ expected behaviour |
+| F6 | `<select>` lists open away from their control (macOS) | Chromium places its native list with the emulated pixel ratio instead of the screen's. The preload opens the list through main, which knows the pane's real place. Not covered: selects inside iframes and `showPicker()`. | ✅ `select.mjs` |
 
 ## G. File and script safety
 

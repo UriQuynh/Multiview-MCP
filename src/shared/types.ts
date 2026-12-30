@@ -133,6 +133,20 @@ export type BroadcastEvent =
   | { kind: 'click'; selector: string; xRatio: number; yRatio: number }
   | { kind: 'navigate'; url: string }
 
+export type SelectMenuItem =
+  | { kind: 'separator' }
+  | { kind: 'group'; label: string }
+  | { kind: 'option'; label: string; index: number; disabled: boolean; indent: boolean }
+
+/** A <select> to open: its place in the pane's device px (before the fit scale) and its options. */
+export interface SelectMenuRequest {
+  x: number
+  y: number
+  height: number
+  selected: number
+  items: SelectMenuItem[]
+}
+
 // ---------------------------------------------------------------- devices (emulators, simulators)
 
 export type DevicePlatform = 'android' | 'ios'
@@ -240,7 +254,9 @@ export const IPC = {
   // viewport preload -> main
   mirrorEvent: 'mirror:event',
   // main -> viewport preload
-  mirrorEnable: 'mirror:enable'
+  mirrorEnable: 'mirror:enable',
+  /** viewport preload -> main: show a <select>'s options, answer the chosen index or null */
+  selectMenu: 'select:menu'
 } as const
 
 export interface McpActivity {

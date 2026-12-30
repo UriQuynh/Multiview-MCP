@@ -6,7 +6,7 @@ import { SessionPartitionStore, type StoredProfile } from './SessionPartitionSto
 import type { LoginState, LoginStateStore } from './loginState'
 import { ResourceGuard } from './ResourceGuard'
 import { KeyedSerialQueue } from '../util/serial'
-import { IPC, type BroadcastEvent, type CellRect, type DeviceProfile, type SavedViewport, type ViewportSettings, type ViewportSummary } from '../../shared/types'
+import { IPC, type BroadcastEvent, type CellRect, type DeviceProfile, type SavedViewport, type SelectMenuRequest, type ViewportSettings, type ViewportSummary } from '../../shared/types'
 import { buildPresets, DEFAULT_PRESET_ID } from '../../shared/devicePresets'
 import type { AppConfig } from '../config'
 
@@ -56,6 +56,7 @@ export class ViewportManager extends EventEmitter {
     this.guard = new ResourceGuard(cfg.limits, () => this.all(), () => this.focusedId, () => this.flushAll())
     this.guard.start()
     ipcMain.on(IPC.mirrorEvent, (e, ev: BroadcastEvent) => this.onMirrorEvent(e.sender.id, ev))
+    ipcMain.handle(IPC.selectMenu, (e, req: SelectMenuRequest) => this.all().find((v) => !v.wc.isDestroyed() && v.wc.id === e.sender.id)?.openSelectMenu(req) ?? null)
   }
 
   // ---------------------------------------------------------------- queries
